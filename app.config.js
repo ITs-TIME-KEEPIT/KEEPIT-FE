@@ -7,8 +7,20 @@ module.exports = ({ config }) => {
     ...config,
     ...((kakaoKey || apiDemo) && {
       android: { ...config.android, package: config.android?.package ?? 'com.keepit.local' },
-      ios: { ...config.ios, bundleIdentifier: config.ios?.bundleIdentifier ?? 'com.keepit.local' },
     }),
+    ios: {
+      ...config.ios,
+      ...((kakaoKey || apiDemo) && {
+        bundleIdentifier: config.ios?.bundleIdentifier ?? 'com.keepit.local',
+      }),
+      // 서버가 HTTP라서 iOS ATS 차단을 풀어야 요청이 나갑니다
+      ...(allowLocalHttp && {
+        infoPlist: {
+          ...config.ios?.infoPlist,
+          NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
+        },
+      }),
+    },
     plugins: [
       ...config.plugins,
       'expo-secure-store',
