@@ -25,6 +25,7 @@ export default function MyPageScreen({ navigation }: MainTabScreenProps<'MyPage'
   const clothes = useClothingItems();
   const me = findDemoUser(currentUserId);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [businessOpen, setBusinessOpen] = useState(false);
 
   const mine = rentals.filter(
     (rental) => rental.ownerId === currentUserId || rental.borrowerId === currentUserId,
@@ -41,12 +42,32 @@ export default function MyPageScreen({ navigation }: MainTabScreenProps<'MyPage'
     { label: '완료 거래', value: mine.filter((rental) => rental.stage === 'completed').length },
   ];
 
-  const menus = [
-    { label: '내 등록 옷 관리', onPress: () => navigation.navigate('MyClothes') },
-    { label: '받은 신청', onPress: () => navigation.navigate('ReceivedRequests') },
-    { label: '알림', onPress: () => navigation.navigate('Notifications') },
-    ...(!API_DEMO_MODE ? [{ label: '로그아웃', onPress: () => setLogoutOpen(true) }] : []),
-    { label: '회원 탈퇴', onPress: () => navigation.navigate('Withdraw'), muted: true },
+  // TODO: 약관 전문이 정해지면 상세 화면 연결
+  const showTerms = () => Alert.alert('약관 보기', '약관 내용을 준비 중이에요.');
+
+  const menuGroups = [
+    {
+      title: '거래 관리',
+      menus: [
+        { label: '내 등록 옷 관리', onPress: () => navigation.navigate('MyClothes') },
+        { label: '받은 신청', onPress: () => navigation.navigate('ReceivedRequests') },
+        { label: '거래 알림', onPress: () => navigation.navigate('Notifications') },
+      ],
+    },
+    {
+      title: '계정 관리',
+      menus: [
+        ...(!API_DEMO_MODE ? [{ label: '로그아웃', onPress: () => setLogoutOpen(true) }] : []),
+        { label: '회원 탈퇴', onPress: () => navigation.navigate('Withdraw') },
+      ],
+    },
+    {
+      title: '서비스 안내',
+      menus: [
+        { label: '서비스 이용약관', onPress: showTerms },
+        { label: '개인정보 처리방침', onPress: showTerms },
+      ],
+    },
   ];
 
   return (
@@ -112,14 +133,63 @@ export default function MyPageScreen({ navigation }: MainTabScreenProps<'MyPage'
         )}
 
         <View style={styles.menus}>
-          {menus.map((menu) => (
-            <MenuRow
-              key={menu.label}
-              label={menu.label}
-              muted={menu.muted}
-              onPress={menu.onPress}
-            />
+          {menuGroups.map((group) => (
+            <View key={group.title} style={styles.menuGroup}>
+              <Text style={styles.groupTitle}>{group.title}</Text>
+              <View style={styles.groupMenus}>
+                {group.menus.map((menu) => (
+                  <MenuRow key={menu.label} label={menu.label} onPress={menu.onPress} />
+                ))}
+              </View>
+            </View>
           ))}
+
+          <View style={styles.business}>
+            <Pressable
+              onPress={() => setBusinessOpen((open) => !open)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: businessOpen }}
+              style={styles.menu}
+            >
+              <Text style={[styles.menuText, styles.businessTitle]}>KEEPIT 사업자 정보</Text>
+              <Image
+                source={require('../../../assets/icons/chevron-right.png')}
+                style={[
+                  styles.chevron,
+                  styles.businessChevron,
+                  businessOpen && styles.businessChevronOpen,
+                ]}
+                resizeMode="contain"
+              />
+            </Pressable>
+
+            {businessOpen && (
+              <View style={styles.businessBox}>
+                <Text style={styles.businessText}>
+                  <Text style={styles.businessLabel}>상호</Text> 소리나우 ·{' '}
+                  <Text style={styles.businessLabel}>대표</Text> 최은서
+                </Text>
+                <Text style={styles.businessText}>
+                  <Text style={styles.businessLabel}>사업자등록번호</Text> 278-15-03225 · 사업자정보
+                  확인
+                </Text>
+                {/* TODO: 신고번호, 주소, 전화번호가 정해지면 교체 (Figma 임시 문구) */}
+                <Text style={styles.businessText}>
+                  <Text style={styles.businessLabel}>통신판매업 신고번호</Text> (신고 후 입력)
+                </Text>
+                <Text style={[styles.businessText, styles.businessLabel]}>
+                  주소 · 전화번호 · es2k1004@naver.com
+                </Text>
+                <Text style={styles.businessText}>
+                  <Text style={styles.businessLabel}>호스팅 서비스 제공</Text> Amazon Web Services
+                </Text>
+                <Text style={styles.businessText}>
+                  소리나우는 통신판매중개자로서 거래 당사자가 아니며, 거래에 대한 책임은 각 회원에게
+                  있습니다.
+                </Text>
+              </View>
+            )}
+          </View>
         </View>
       </ScrollView>
 
@@ -145,18 +215,10 @@ export default function MyPageScreen({ navigation }: MainTabScreenProps<'MyPage'
   );
 }
 
-function MenuRow({
-  label,
-  muted = false,
-  onPress,
-}: {
-  label: string;
-  muted?: boolean;
-  onPress: () => void;
-}) {
+function MenuRow({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={styles.menu}>
-      <Text style={[styles.menuText, muted && styles.menuTextMuted]}>{label}</Text>
+      <Text style={styles.menuText}>{label}</Text>
       <Image
         source={require('../../../assets/icons/chevron-right.png')}
         style={styles.chevron}
@@ -255,7 +317,27 @@ const styles = StyleSheet.create({
   },
 
   menus: {
-    paddingTop: 12,
+    paddingTop: 36,
+    paddingLeft: 4,
+    marginRight: -4,
+    gap: 24,
+  },
+
+  menuGroup: {
+    gap: 8,
+    borderBottomWidth: 1.5,
+    borderBottomColor: COLORS.bgGray,
+  },
+
+  groupTitle: {
+    fontFamily: 'Pretendard-SemiBold',
+    fontSize: 12,
+    lineHeight: 17.4,
+    color: COLORS.textSub,
+    includeFontPadding: false,
+  },
+
+  groupMenus: {
     gap: 4,
   },
 
@@ -263,8 +345,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line,
   },
 
   menuText: {
@@ -276,10 +356,41 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
 
-  menuTextMuted: {
-    fontSize: 15,
-    lineHeight: 21.75,
-    color: COLORS.textPlaceholder,
+  business: {
+    marginTop: -4,
+    gap: 8,
+  },
+
+  businessTitle: {
+    color: COLORS.textSub,
+  },
+
+  businessChevron: {
+    tintColor: COLORS.textSub,
+  },
+
+  businessChevronOpen: {
+    transform: [{ rotate: '-90deg' }],
+  },
+
+  businessBox: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    gap: 4,
+    borderRadius: 12,
+    backgroundColor: COLORS.bgLight,
+  },
+
+  businessText: {
+    fontFamily: 'Pretendard-Regular',
+    fontSize: 12,
+    lineHeight: 17.4,
+    color: COLORS.textSub,
+    includeFontPadding: false,
+  },
+
+  businessLabel: {
+    fontFamily: 'Pretendard-Medium',
   },
 
   chevron: {
