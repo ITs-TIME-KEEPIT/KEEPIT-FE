@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import Header from '../../components/common/Header';
@@ -9,64 +10,112 @@ import SquareImage from '../../components/common/SquareImage';
 import CtaButton from '../../components/common/CtaButton';
 import BottomSheet from '../../components/bottomsheet/BottomSheet';
 import { COLORS } from '../../constants/colors';
-import { useClothingItems, setClothingHidden, deleteClothing } from '../../state/clothingStore';
-import { useRentalState } from '../../state/rentalStore';
-import { clothingStatus, hasActiveTrade } from '../../utils/myClothes';
+import {
+  deleteClothing,
+  getMyClothes,
+  setClothingRentalStatus,
+  type MyClothingResponse,
+} from '../../api/clothing';
+import { myClothingBadge } from '../../utils/myClothes';
 
 export default function MyClothesScreen({
   navigation,
 }: NativeStackScreenProps<RootStackParamList, 'MyClothes'>) {
-  const clothes = useClothingItems();
-  const { currentUserId, rentals } = useRentalState();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = clothes.find((c) => c.id === selectedId && c.ownerId === currentUserId);
-  const mine = clothes.filter((c) => c.ownerId === currentUserId && !c.deleted);
-  const run = (action: () => void) => {
+  const [clothes, setClothes] = useState<MyClothingResponse[]>();
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<MyClothingResponse | null>(null);
+  // 수정하거나 받은 신청을 처리하고 돌아오면 다시 불러옵니다
+  const focused = useIsFocused();
+
+  useEffect(() => {
+    if (!focused) return;
+    let alive = true;
+    getMyClothes()
+      .then((items) => {
+        if (!alive) return;
+        setClothes(items);
+        setError('');
+      })
+      .catch((reason: Error) => alive && setError(reason.message));
+    return () => {
+      alive = false;
+    };
+  }, [focused, reload]);
+
+  const run = async (action: () => Promise<unknown>) => {
+    setSelected(null);
+    setBusy(true);
     try {
-      action();
-      setSelectedId(null);
-    } catch (error) {
-      Alert.alert('옷 관리', error instanceof Error ? error.message : '다시 시도해주세요.');
+      await action();
+    } catch (reason) {
+      Alert.alert('옷 관리', reason instanceof Error ? reason.message : '다시 시도해주세요.');
+    } finally {
+      setBusy(false);
+      setReload((value) => value + 1);
     }
   };
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <Header type="back" title="내 옷" onPressLeft={() => navigation.goBack()} />
+      {!!error && (
+        <Text
+          accessibilityRole="button"
+          onPress={() => setReload((value) => value + 1)}
+          style={styles.error}
+        >
+          내 옷을 불러오지 못했어요. 눌러서 다시 시도{'\n'}
+          {error}
+        </Text>
+      )}
       <FlatList
-        data={mine}
-        keyExtractor={(c) => c.id}
-        contentContainerStyle={mine.length ? undefined : styles.emptyBody}
+        data={clothes}
+        pointerEvents={busy ? 'none' : 'auto'}
+        keyExtractor={(c) => String(c.clothesId)}
+        contentContainerStyle={clothes?.length ? undefined : styles.emptyBody}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>아직 등록된 옷이 없어요</Text>
-            <Text style={styles.meta}>첫 번째 옷을 등록하고 대여를 시작해 보세요.</Text>
-            <CtaButton title="옷 올리기" onPress={() => navigation.navigate('ClothRegister')} />
-          </View>
+          !clothes ? (
+            error ? undefined : (
+              <Text style={[styles.meta, styles.loading]}>내 옷을 불러오고 있어요</Text>
+            )
+          ) : (
+            <View style={styles.empty}>
+              <Text style={styles.emptyTitle}>아직 등록된 옷이 없어요</Text>
+              <Text style={styles.meta}>첫 번째 옷을 등록하고 대여를 시작해 보세요.</Text>
+              <CtaButton title="옷 올리기" onPress={() => navigation.navigate('ClothRegister')} />
+            </View>
+          )
         }
         renderItem={({ item }) => {
-          const status = clothingStatus(item, rentals);
+          const badge = myClothingBadge(item);
           return (
             <View style={styles.card}>
               <Pressable
                 style={styles.content}
                 accessibilityRole="button"
-                accessibilityLabel={`${item.title}, 받은 신청 ${status.count}건 보기`}
-                onPress={() => navigation.navigate('ReceivedRequests', { clothId: item.id })}
+                accessibilityLabel={`${item.title}, 받은 신청 ${item.receivedRequestCount}건 보기`}
+                onPress={() =>
+                  navigation.navigate('ReceivedRequests', {
+                    clothId: `server-clothes:${item.clothesId}`,
+                  })
+                }
               >
                 <SquareImage
                   size={80}
-                  source={item.imageUrl ? { uri: item.imageUrl } : undefined}
+                  source={item.thumbnailUrl ? { uri: item.thumbnailUrl } : undefined}
                 />
                 <View style={styles.texts}>
-                  <Badge label={status.label} tone={status.tone} />
+                  <Badge label={badge.label} tone={badge.tone} />
                   <Text style={styles.title}>{item.title}</Text>
                   <Text style={styles.meta}>
-                    {item.hidden ? '목록에서 숨김 · ' : ''}받은 신청 {status.count}건
+                    {item.status === 'PAUSED' ? '목록에서 숨김 · ' : ''}받은 신청{' '}
+                    {item.receivedRequestCount}건
                   </Text>
                 </View>
               </Pressable>
               <Pressable
-                onPress={() => setSelectedId(item.id)}
+                onPress={() => setSelected(item)}
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel={`${item.title} 더보기`}
@@ -80,7 +129,7 @@ export default function MyClothesScreen({
       <BottomSheet
         visible={!!selected}
         title={selected?.title ?? ''}
-        onClose={() => setSelectedId(null)}
+        onClose={() => setSelected(null)}
       >
         {selected && (
           <View>
@@ -88,12 +137,14 @@ export default function MyClothesScreen({
               style={styles.action}
               accessibilityRole="button"
               onPress={() => {
-                if (hasActiveTrade(rentals, selected.id)) {
+                if (selected.inProgressRentals.length) {
                   Alert.alert('수정할 수 없어요', '진행 중인 거래를 먼저 완료해주세요.');
                   return;
                 }
-                setSelectedId(null);
-                navigation.navigate('ClothRegister', { clothId: selected.id });
+                setSelected(null);
+                navigation.navigate('ClothRegister', {
+                  clothId: `server-clothes:${selected.clothesId}`,
+                });
               }}
             >
               <Text style={styles.actionText}>수정하기</Text>
@@ -102,18 +153,25 @@ export default function MyClothesScreen({
               style={styles.action}
               accessibilityRole="button"
               onPress={() =>
-                run(() => setClothingHidden(selected.id, !selected.hidden, currentUserId))
+                run(() =>
+                  setClothingRentalStatus(
+                    selected.clothesId,
+                    selected.status === 'PAUSED' ? 'AVAILABLE' : 'PAUSED',
+                  ),
+                )
               }
             >
               <Text style={styles.actionText}>
-                {selected.hidden ? '대여 재개 (목록에 표시하기)' : '대여 중지 (목록에서 숨기기)'}
+                {selected.status === 'PAUSED'
+                  ? '대여 재개 (목록에 표시하기)'
+                  : '대여 중지 (목록에서 숨기기)'}
               </Text>
             </Pressable>
             <Pressable
               style={styles.action}
               accessibilityRole="button"
               onPress={() => {
-                if (hasActiveTrade(rentals, selected.id)) {
+                if (selected.inProgressRentals.length) {
                   Alert.alert('삭제할 수 없어요', '진행 중인 거래를 먼저 완료해주세요.');
                   return;
                 }
@@ -122,7 +180,7 @@ export default function MyClothesScreen({
                   {
                     text: '삭제',
                     style: 'destructive',
-                    onPress: () => run(() => deleteClothing(selected.id, currentUserId)),
+                    onPress: () => run(() => deleteClothing(selected.clothesId)),
                   },
                 ]);
               }}
@@ -164,6 +222,15 @@ const styles = StyleSheet.create({
   },
   icon: { width: 24, height: 24, tintColor: COLORS.text },
   emptyBody: { flexGrow: 1, justifyContent: 'center', padding: 20 },
+  loading: { textAlign: 'center' },
+  error: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    fontFamily: 'Pretendard-Regular',
+    fontSize: 13,
+    lineHeight: 18.85,
+    color: COLORS.primary,
+  },
   empty: { gap: 16, alignItems: 'center' },
   emptyTitle: {
     fontFamily: 'Pretendard-SemiBold',
