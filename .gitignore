@@ -8,3 +8,7 @@ web-build/
 *.log
 .DS_Store
 Thumbs.db
+
+# expo prebuild로 생성되는 네이티브 폴더
+/ios
+/android

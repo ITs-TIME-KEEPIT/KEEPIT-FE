@@ -7,7 +7,7 @@ function getBaseUrl() {
   if (API_DEMO_MODE && !configuredBaseUrl) {
     throw new ApiError('시연 서버 주소(EXPO_PUBLIC_API_BASE_URL)를 설정해주세요.', 0);
   }
-  return configuredBaseUrl?.replace(/\/+$/, '') ?? 'http://43.203.239.171:8080';
+  return configuredBaseUrl?.replace(/\/+$/, '') ?? 'http://3.38.8.117';
 }
 
 let accessToken: string | undefined;
