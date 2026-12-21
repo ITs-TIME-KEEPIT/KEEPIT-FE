@@ -14,7 +14,7 @@ import type {
 /* 받은 대여 신청 목록 (RENT-420). 최신순 */
 export const getReceivedRentalRequests = (
   filter: { clothesId?: number; status?: RentalStatus } = {},
-) => apiGet<ReceivedRentalRequestResponse[]>('/api/v1/me/rental-requests', filter);
+) => apiGet<ReceivedRentalRequestResponse[]>('/api/v1/users/me/rental-requests', filter);
 
 /* 거래 상세 (TRD-501). 거래 당사자만 조회 가능 */
 export const getRentalDetail = (rentalId: number) =>
@@ -44,7 +44,7 @@ export const advanceRental = (
 
 /* 내 거래 (MYP-601). BORROWER=빌린 옷, OWNER=빌려준 옷, 최신 신청순 */
 export const getMyRentals = (role: 'BORROWER' | 'OWNER') =>
-  apiGet<MyRentalResponse[]>('/api/v1/me/rentals', { role });
+  apiGet<MyRentalResponse[]>('/api/v1/users/me/rentals', { role });
 
 /* 체크포인트 사진 비교 (TRD-550) */
 export const getRentalCheckpoints = (rentalId: number) =>
