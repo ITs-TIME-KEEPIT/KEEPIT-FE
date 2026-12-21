@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { API_DEMO_MODE } from '../constants/demoMode';
 import { getRentalState } from '../state/rentalStore';
-import { apiGet } from './client';
+import { apiDelete, apiGet, apiPatch } from './client';
 import { MOCK_CLOTH_ITEMS } from '../mocks/clothItems';
 import { useClothingItems } from '../state/clothingStore';
 import type { ClothItem } from '../types/clothing';
 import type { Region, Sido } from '../constants/regions';
 import type { ColorKey, Size } from '../constants/clothing';
 
-const categories = {
+export const categories = {
   TOP: '상의',
   BOTTOM: '하의',
   DRESS: '원피스',
@@ -16,7 +16,7 @@ const categories = {
   ACC: '잡화',
 } as const;
 
-const measurementLabels = {
+export const measurementLabels = {
   totalLength: '총장',
   shoulderWidth: '어깨너비',
   chestWidth: '가슴단면',
@@ -40,7 +40,7 @@ type Card = {
   createdAt?: string;
 };
 
-type Detail = Omit<Card, 'thumbnailUrl'> & {
+export type ClothingDetailResponse = Omit<Card, 'thumbnailUrl'> & {
   status: 'AVAILABLE' | 'PAUSED';
   description?: string;
   measurement?: Partial<Record<keyof typeof measurementLabels, number | null>>;
@@ -77,10 +77,12 @@ const provinceAliases: Record<Sido, string[]> = {
 };
 const regionIds = new Map<string, Set<number>>();
 
+// 서버 시/도 이름('서울특별시' 등) -> 앱의 시/도 키
+export const toSido = (name: string) =>
+  (Object.keys(provinceAliases) as Sido[]).find((key) => provinceAliases[key].includes(name));
+
 function rememberRegion(region: Card['region']) {
-  const sido = (Object.keys(provinceAliases) as Sido[]).find((key) =>
-    provinceAliases[key].includes(region.sido),
-  );
+  const sido = toSido(region.sido);
   if (!sido || !Number.isSafeInteger(region.regionId) || region.regionId <= 0) return;
   const key = sido + '/' + region.sigungu;
   const ids = regionIds.get(key) ?? new Set<number>();
@@ -161,6 +163,21 @@ async function getCatalog() {
 
 let catalogRequest: Promise<ClothItem[]> | undefined;
 
+// 내 옷을 바꾸면 화면에 남아 있는 홈, 검색 목록도 다시 불러옵니다
+let catalogVersion = 0;
+const catalogListeners = new Set<() => void>();
+const subscribeCatalog = (listener: () => void) => {
+  catalogListeners.add(listener);
+  return () => {
+    catalogListeners.delete(listener);
+  };
+};
+export function refreshCatalog() {
+  catalogRequest = undefined;
+  catalogVersion += 1;
+  catalogListeners.forEach((listener) => listener());
+}
+
 const mockIds = new Set(MOCK_CLOTH_ITEMS.map((item) => item.id));
 
 export function useClothingCatalog() {
@@ -168,6 +185,11 @@ export function useClothingCatalog() {
   const [catalog, setCatalog] = useState<ClothItem[]>();
   const [catalogError, setCatalogError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const version = useSyncExternalStore(
+    subscribeCatalog,
+    () => catalogVersion,
+    () => catalogVersion,
+  );
 
   useEffect(() => {
     let active = true;
@@ -178,7 +200,9 @@ export function useClothingCatalog() {
         }));
     request.then(
       (items) => {
-        if (active) setCatalog(items);
+        if (!active) return;
+        setCatalog(items);
+        setCatalogError(false);
       },
       () => {
         if (active) setCatalogError(true);
@@ -187,9 +211,13 @@ export function useClothingCatalog() {
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, version]);
 
-  const items = API_DEMO_MODE ? catalog ?? [] : catalog ? [...local.filter((item) => !mockIds.has(item.id)), ...catalog] : local;
+  const items = API_DEMO_MODE
+    ? (catalog ?? [])
+    : catalog
+      ? [...local.filter((item) => !mockIds.has(item.id)), ...catalog]
+      : local;
   return {
     items,
     catalog,
@@ -201,8 +229,11 @@ export function useClothingCatalog() {
   };
 }
 
+export const getClothingDetailResponse = (id: string) =>
+  apiGet<ClothingDetailResponse>('/api/v1/clothes/' + id);
+
 export async function getClothingDetail(id: string): Promise<ClothItem> {
-  const clothing = await apiGet<Detail>('/api/v1/clothes/' + id);
+  const clothing = await getClothingDetailResponse(id);
   const card = toCard(clothing);
   const photos = [...(clothing.photos ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
   const defectPhotos = photos.filter((photo) => photo.photoPart === 'DEFECT');
@@ -288,4 +319,48 @@ export function useServerClothing(id: string | undefined, loadSchedule = true) {
       setAttempt((value) => value + 1);
     },
   };
+}
+
+export type MyClothingResponse = {
+  clothesId: number;
+  thumbnailUrl: string | null;
+  title: string;
+  status: 'AVAILABLE' | 'PAUSED';
+  receivedRequestCount: number; // 지금 수락할 수 있는 대기 신청만
+  pendingResponseDeadline: string | null;
+  inProgressRentals: { startDate: string; endDate: string }[]; // 수락 이후 반납 확인 전 거래
+  lastCompletedAt: string | null;
+};
+
+/* 내 옷 목록 (MYP-610). 최신 등록순, 삭제한 옷 제외 */
+export async function getMyClothes() {
+  const items: MyClothingResponse[] = [];
+  let cursor: number | undefined;
+  let hasNext: boolean;
+  do {
+    const result = await apiGet<{
+      content: MyClothingResponse[];
+      nextCursor: number | null;
+      hasNext: boolean;
+    }>('/api/v1/users/me/clothes', { cursor, size: 50 });
+    if (result.hasNext && (!result.content.length || result.nextCursor === null)) {
+      throw new Error('내 옷 목록 페이지 정보가 올바르지 않습니다.');
+    }
+    items.push(...result.content);
+    cursor = result.nextCursor ?? undefined;
+    hasNext = result.hasNext;
+  } while (hasNext);
+  return items;
+}
+
+/* 대여 중지, 재개 (MYP-610). 이미 수락된 거래는 그대로 진행됩니다 */
+export async function setClothingRentalStatus(id: number, status: 'AVAILABLE' | 'PAUSED') {
+  await apiPatch(`/api/v1/clothes/${id}/rental-status`, { status });
+  refreshCatalog();
+}
+
+/* 옷 삭제 (MYP-610). 진행 중인 거래가 있으면 서버가 거절합니다 */
+export async function deleteClothing(id: number) {
+  await apiDelete(`/api/v1/clothes/${id}`);
+  refreshCatalog();
 }
