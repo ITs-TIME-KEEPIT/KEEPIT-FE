@@ -1,10 +1,25 @@
 import { Platform } from 'react-native';
 import { PHOTO_PARTS, type PhotoPart } from '../components/camera/photoPolicy';
+import { REGIONS, type Region } from '../constants/regions';
+import type { ColorKey } from '../constants/clothing';
 import type { RegistrationDraft } from '../types/registration';
-import { MEASUREMENT_LABELS, registrationErrors } from '../utils/registration';
-import { apiPost } from './client';
-import { findClothingRegionId } from './clothing';
+import {
+  createRegistrationDraft,
+  MEASUREMENT_LABELS,
+  registrationErrors,
+} from '../utils/registration';
+import { apiPost, apiPut } from './client';
+import {
+  categories as categoryLabels,
+  findClothingRegionId,
+  getClothingDetailResponse,
+  measurementLabels,
+  refreshCatalog,
+  toSido,
+  type ClothingDetailResponse,
+} from './clothing';
 import { toApiDate } from '../utils/formatDate';
+import { parseDay } from '../utils/tradeStage';
 
 const categories = { 상의: 'TOP', 하의: 'BOTTOM', 원피스: 'DRESS', 아우터: 'OUTER', 잡화: 'ACC' };
 const measurementFields: Record<string, string> = {
@@ -44,11 +59,9 @@ export async function uploadPhoto(uri: string) {
   return imageId;
 }
 
-export async function registerServerClothing(
-  draft: RegistrationDraft,
-  uploaded: Map<string, number>,
-) {
-  const errors = registrationErrors(draft, true);
+// 등록과 수정이 함께 쓰는 필드. 지역 id, 사진, 하자 여부, 대여 불가 기간은 각각 따로 채웁니다
+function clothingFields(draft: RegistrationDraft) {
+  const errors = registrationErrors(draft);
   const { category, region } = draft;
   if (errors.length || !category || !region)
     throw new Error(errors[0] ?? '등록 정보를 확인해주세요.');
@@ -58,7 +71,39 @@ export async function registerServerClothing(
   });
   if (measurements.some(([, value]) => value < 0.1))
     throw new Error('실측은 0.1cm 이상으로 입력해주세요.');
+  return {
+    region,
+    fields: {
+      title: draft.title.trim(),
+      description: draft.description.trim(),
+      category: categories[category],
+      size: category === '잡화' ? 'FREE' : draft.size,
+      colors: draft.colors.map((color) => color.toUpperCase()),
+      measurement: category === '잡화' ? undefined : Object.fromEntries(measurements),
+      defectDescription: draft.hasDefect ? draft.defectDescription.trim() : undefined,
+      rentalFee: Number(draft.price),
+      deliveryAvailable: draft.shippingAvailable,
+      deliveryFee: draft.shippingAvailable ? Number(draft.shippingFee) : undefined,
+      laundryBy: draft.laundryBy === 'owner' ? 'OWNER' : 'BORROWER',
+    },
+  };
+}
 
+const toApiPeriods = (unavailable: RegistrationDraft['unavailable']) =>
+  unavailable
+    ? [
+        {
+          startDate: toApiDate(new Date(unavailable.start)),
+          endDate: toApiDate(new Date(unavailable.end)),
+        },
+      ]
+    : [];
+
+export async function registerServerClothing(
+  draft: RegistrationDraft,
+  uploaded: Map<string, number>,
+) {
+  const { region, fields } = clothingFields(draft);
   const regionId = await findClothingRegionId(region);
   const photos = [];
   for (const part of PHOTO_PARTS) {
@@ -77,27 +122,10 @@ export async function registerServerClothing(
     });
   }
   const { clothesId } = await apiPost<{ clothesId: number }>('/api/v1/clothes', {
-    title: draft.title.trim(),
-    description: draft.description.trim(),
-    category: categories[category],
-    size: category === '잡화' ? 'FREE' : draft.size,
-    colors: draft.colors.map((color) => color.toUpperCase()),
-    measurement: category === '잡화' ? undefined : Object.fromEntries(measurements),
+    ...fields,
     hasDefect: draft.hasDefect,
-    defectDescription: draft.hasDefect ? draft.defectDescription.trim() : undefined,
     regionId,
-    rentalFee: Number(draft.price),
-    deliveryAvailable: draft.shippingAvailable,
-    deliveryFee: draft.shippingAvailable ? Number(draft.shippingFee) : undefined,
-    laundryBy: draft.laundryBy === 'owner' ? 'OWNER' : 'BORROWER',
-    unavailablePeriods: draft.unavailable
-      ? [
-          {
-            startDate: toApiDate(new Date(draft.unavailable.start)),
-            endDate: toApiDate(new Date(draft.unavailable.end)),
-          },
-        ]
-      : [],
+    unavailablePeriods: toApiPeriods(draft.unavailable),
     photos,
   });
   if (!Number.isSafeInteger(clothesId) || clothesId <= 0)
@@ -107,4 +135,81 @@ export async function registerServerClothing(
 
 function serverPhotoPart(part: PhotoPart, hasDefect: boolean | null) {
   return part === '디테일' && hasDefect ? 'DEFECT' : photoParts[part];
+}
+
+export type ClothingEdit = {
+  id: string;
+  original: ClothingDetailResponse;
+  draft: RegistrationDraft;
+};
+
+/* 수정 화면 초기값. 서버에 저장된 옷 상세를 등록 폼 모양으로 바꿉니다 */
+export async function getClothingEdit(id: string): Promise<ClothingEdit> {
+  const original = await getClothingDetailResponse(id);
+  const sido = toSido(original.region.sido);
+  const district = original.region.sigungu;
+  const region: Region =
+    sido && REGIONS[sido].some((name) => name === district) ? { sido, district } : null;
+  const period = original.unavailablePeriods?.[0];
+  const photos = original.photos ?? [];
+  return {
+    id,
+    original,
+    draft: {
+      ...createRegistrationDraft(),
+      photos: Object.fromEntries(
+        PHOTO_PARTS.flatMap((part) => {
+          const photo =
+            photos.find((item) => item.photoPart === photoParts[part]) ??
+            (part === '디테일' ? photos.find((item) => item.photoPart === 'DEFECT') : undefined);
+          return photo ? [[part, photo.imageUrl]] : [];
+        }),
+      ),
+      title: original.title,
+      category: categoryLabels[original.category],
+      size: original.size,
+      colors: (original.colors ?? []).map((color) => color.toLowerCase() as ColorKey),
+      measurements: Object.fromEntries(
+        Object.entries(original.measurement ?? {}).flatMap(([field, value]) =>
+          typeof value === 'number'
+            ? [[measurementLabels[field as keyof typeof measurementLabels], String(value)]]
+            : [],
+        ),
+      ),
+      hasDefect: original.hasDefect,
+      defectDescription: original.defectDescription ?? '',
+      description: original.description ?? '',
+      region,
+      unavailable: period
+        ? { start: parseDay(period.startDate), end: parseDay(period.endDate) }
+        : null,
+      unavailableConfirmed: true,
+      price: String(original.rentalFee),
+      shippingAvailable: original.deliveryAvailable,
+      shippingFee: String(original.deliveryFee ?? ''),
+      laundryBy: original.laundryBy === 'OWNER' ? 'owner' : 'borrower',
+    },
+  };
+}
+
+/* 옷 수정 (REG-320). 서버가 등록 필드를 전체 교체하므로 화면에 없는 값은 원래 값을 그대로 보냅니다 */
+export async function updateServerClothing(edit: ClothingEdit, draft: RegistrationDraft) {
+  const { region, fields } = clothingFields(draft);
+  const { original } = edit;
+  const before = edit.draft;
+  const sameRegion =
+    before.region?.sido === region.sido && before.region.district === region.district;
+  // shortcut: 화면은 대여 불가 기간을 하나만 다룹니다, 바꾸지 않았으면 여러 구간을 그대로 유지합니다
+  const samePeriod =
+    before.unavailable?.start === draft.unavailable?.start &&
+    before.unavailable?.end === draft.unavailable?.end;
+  await apiPut<{ clothesId: number }>(`/api/v1/clothes/${edit.id}`, {
+    ...fields,
+    regionId: sameRegion ? original.region.regionId : await findClothingRegionId(region),
+    laundryMethod: original.laundryMethod,
+    unavailablePeriods: samePeriod
+      ? (original.unavailablePeriods ?? [])
+      : toApiPeriods(draft.unavailable),
+  });
+  refreshCatalog();
 }
