@@ -9,12 +9,7 @@ import { API_DEMO_MODE } from '../../constants/demoMode';
 import { DEMO_USERS } from '../../mocks/demoScenario';
 import { COLORS } from '../../constants/colors';
 import { useClothingItems } from '../../state/clothingStore';
-import {
-  findDemoUser,
-  resetRentals,
-  switchDemoUser,
-  useRentalState,
-} from '../../state/rentalStore';
+import { findDemoUser, switchDemoUser, useRentalState } from '../../state/rentalStore';
 
 import RoundImage from '../../components/common/RoundImage';
 import Popup from '../../components/common/Popup';
@@ -126,34 +121,6 @@ export default function MyPageScreen({ navigation }: MainTabScreenProps<'MyPage'
             />
           ))}
         </View>
-
-        {/* 시연용: 폰 한 대에서 등록자 ↔ 대여자 전환 */}
-        {__DEV__ && !API_DEMO_MODE && (
-          <View style={styles.demo}>
-            <Text style={styles.demoTitle}>시연용</Text>
-            <MenuRow
-              label={`계정 전환 (지금: ${me?.name ?? '-'})`}
-              onPress={() => {
-                switchDemoUser();
-                navigation.navigate('Home');
-              }}
-            />
-            {/* 내 등록 옷 관리 연결 전까지 받은 신청 진입용 */}
-            <MenuRow
-              label="받은 신청 바로가기"
-              onPress={() => navigation.navigate('ReceivedRequests')}
-            />
-            <MenuRow
-              label="신청·거래 초기화"
-              onPress={() =>
-                Alert.alert('시연 초기화', '신청과 거래를 모두 지울까요?', [
-                  { text: '취소', style: 'cancel' },
-                  { text: '초기화', style: 'destructive', onPress: resetRentals },
-                ])
-              }
-            />
-          </View>
-        )}
       </ScrollView>
 
       <Popup
