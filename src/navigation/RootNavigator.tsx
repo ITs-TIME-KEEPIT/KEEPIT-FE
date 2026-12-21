@@ -6,6 +6,7 @@ import type { CompositeScreenProps, NavigatorScreenParams } from '@react-navigat
 
 import SplashScreen from '../screens/Auth/SplashScreen';
 import OnboardingScreen from '../screens/Auth/OnboardingScreen';
+import TermsAgreementScreen from '../screens/Auth/TermsAgreementScreen';
 import ProfileSetupScreen from '../screens/Auth/ProfileSetupScreen';
 import HomeScreen from '../screens/Home/HomeScreen';
 import SearchScreen from '../screens/Home/SearchScreen';
@@ -47,6 +48,7 @@ export type MainTabParamList = {
 export type RootStackParamList = {
   Splash: undefined;
   Onboarding: undefined;
+  TermsAgreement: undefined;
   ProfileSetup: { edit?: boolean } | undefined; // edit: 마이 > 프로필 수정
   Search: undefined;
   UserProfile: { userId: string };
@@ -120,7 +122,11 @@ export default function RootNavigator() {
   return (
     <Stack.Navigator
       initialRouteName={
-        API_DEMO_MODE ? 'Main' : __DEV__ && DEMO_START_SCREEN === 'camera' ? 'CameraPreview' : 'Splash'
+        API_DEMO_MODE
+          ? 'Main'
+          : __DEV__ && DEMO_START_SCREEN === 'camera'
+            ? 'CameraPreview'
+            : 'Splash'
       }
     >
       {__DEV__ && (
@@ -168,6 +174,11 @@ export default function RootNavigator() {
         name="Onboarding"
         component={OnboardingScreen}
         options={{ headerShown: false, gestureEnabled: false }}
+      />
+      <Stack.Screen
+        name="TermsAgreement"
+        component={TermsAgreementScreen}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="ProfileSetup"
