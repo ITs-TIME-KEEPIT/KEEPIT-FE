@@ -20,9 +20,9 @@ export const getReceivedRentalRequests = (
 export const getRentalDetail = (rentalId: number) =>
   apiGet<RentalDetailResponse>(`/api/v1/rentals/${rentalId}`);
 
-/* 신청 취소 (RENT-450). 수락 전, 신청자만 */
-export const cancelRentalRequest = (rentalId: number) =>
-  apiPatch<null>(`/api/v1/rentals/${rentalId}/cancel`);
+/* 신청, 거래 취소 (RENT-450). 수락 전은 신청자만 사유 없이, 수락 후 전달 전은 양쪽 모두 사유 필수(255자까지) */
+export const cancelRentalRequest = (rentalId: number, reason?: string) =>
+  apiPatch<null>(`/api/v1/rentals/${rentalId}/cancel`, reason ? { reason } : undefined);
 
 /* 신청 수락 (RENT-430, RENT-440). 기간이 겹치는 다른 신청은 서버가 무효 처리 */
 export const acceptRentalRequest = (rentalId: number) =>

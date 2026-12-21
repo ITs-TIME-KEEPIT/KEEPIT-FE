@@ -187,6 +187,7 @@ function ServerTradeDetail({ navigation, route }: Props) {
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   // 촬영 화면에서 단계를 처리하고 돌아오면 다시 불러옵니다
   const focused = useIsFocused();
 
@@ -321,7 +322,9 @@ function ServerTradeDetail({ navigation, route }: Props) {
                   run(() => cancelRentalRequest(rentalId)),
                 ),
             }
-          : null;
+          : data.status === 'ACCEPTED'
+            ? { title: '거래 취소', onPress: () => setCancelOpen(true) }
+            : null;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -378,6 +381,15 @@ function ServerTradeDetail({ navigation, route }: Props) {
         visible={rejectOpen}
         onReject={reject}
         onClose={() => setRejectOpen(false)}
+      />
+
+      <CancelReasonSheet
+        visible={cancelOpen}
+        onCancel={(reason) => {
+          setCancelOpen(false);
+          run(() => cancelRentalRequest(rentalId, reason));
+        }}
+        onClose={() => setCancelOpen(false)}
       />
     </SafeAreaView>
   );
