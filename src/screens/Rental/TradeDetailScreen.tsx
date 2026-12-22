@@ -180,6 +180,23 @@ const confirm = (title: string, message: string, ok: string, onOk: () => void) =
     { text: ok, onPress: onOk },
   ]);
 
+const openSms = (number: string) =>
+  Linking.openURL(`sms:${number}`).catch(() =>
+    Alert.alert('연결할 수 없어요', '이 기기에서는 문자를 열 수 없어요.'),
+  );
+
+function SmsButton({ phone }: { phone: string }) {
+  return (
+    <Pressable
+      onPress={() => openSms(phone)}
+      accessibilityRole="button"
+      style={styles.contactButton}
+    >
+      <Text style={styles.contactButtonText}>문자하기</Text>
+    </Pressable>
+  );
+}
+
 /* 서버 거래 상세. 내 차례인 단계의 버튼만 보여 주고, 처리 후 다시 불러옵니다 */
 function ServerTradeDetail({ navigation, route }: Props) {
   const rentalId = Number(route.params.rentalId);
@@ -187,6 +204,7 @@ function ServerTradeDetail({ navigation, route }: Props) {
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   // 촬영 화면에서 단계를 처리하고 돌아오면 다시 불러옵니다
   const focused = useIsFocused();
 
@@ -321,7 +339,9 @@ function ServerTradeDetail({ navigation, route }: Props) {
                   run(() => cancelRentalRequest(rentalId)),
                 ),
             }
-          : null;
+          : data.status === 'ACCEPTED'
+            ? { title: '거래 취소', onPress: () => setCancelOpen(true) }
+            : null;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -358,7 +378,13 @@ function ServerTradeDetail({ navigation, route }: Props) {
         <View style={styles.contact}>
           <PersonRow
             name={isOwner ? data.borrowerNickname : data.ownerNickname}
-            sub={isOwner ? '대여자' : '등록자'}
+            // 번호는 공개 기간에만, 하이픈 없이 내려옵니다
+            sub={
+              data.counterpartPhone?.replace(/^(\d{3})(\d{4})(\d{4})$/, '$1-$2-$3') ??
+              (isOwner ? '대여자' : '등록자')
+            }
+            imageUrl={data.counterpartProfileImageUrl ?? undefined}
+            right={data.counterpartPhone && <SmsButton phone={data.counterpartPhone} />}
           />
         </View>
       </ScrollView>
@@ -378,6 +404,15 @@ function ServerTradeDetail({ navigation, route }: Props) {
         visible={rejectOpen}
         onReject={reject}
         onClose={() => setRejectOpen(false)}
+      />
+
+      <CancelReasonSheet
+        visible={cancelOpen}
+        onCancel={(reason) => {
+          setCancelOpen(false);
+          run(() => cancelRentalRequest(rentalId, reason));
+        }}
+        onClose={() => setCancelOpen(false)}
       />
     </SafeAreaView>
   );
@@ -428,10 +463,6 @@ function LocalTradeDetail({ navigation, route }: Props) {
         ? 'receipt'
         : null;
 
-  const openSms = (number: string) =>
-    Linking.openURL(`sms:${number}`).catch(() =>
-      Alert.alert('연결할 수 없어요', '이 기기에서는 문자를 열 수 없어요.'),
-    );
   const goPhoto = () => navigation.navigate('TradePhoto', { rentalId: rental.id });
   const goCompare = () => navigation.navigate('TradePhotoCompare', { rentalId: rental.id });
 
@@ -543,17 +574,7 @@ function LocalTradeDetail({ navigation, route }: Props) {
             <PersonRow
               name={partner?.name ?? (isOwner ? '대여자' : '등록자')}
               sub={phone ?? '-'}
-              right={
-                phone && (
-                  <Pressable
-                    onPress={() => openSms(phone)}
-                    accessibilityRole="button"
-                    style={styles.contactButton}
-                  >
-                    <Text style={styles.contactButtonText}>문자하기</Text>
-                  </Pressable>
-                )
-              }
+              right={phone && <SmsButton phone={phone} />}
             />
           </View>
         )}

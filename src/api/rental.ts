@@ -14,15 +14,15 @@ import type {
 /* 받은 대여 신청 목록 (RENT-420). 최신순 */
 export const getReceivedRentalRequests = (
   filter: { clothesId?: number; status?: RentalStatus } = {},
-) => apiGet<ReceivedRentalRequestResponse[]>('/api/v1/me/rental-requests', filter);
+) => apiGet<ReceivedRentalRequestResponse[]>('/api/v1/users/me/rental-requests', filter);
 
 /* 거래 상세 (TRD-501). 거래 당사자만 조회 가능 */
 export const getRentalDetail = (rentalId: number) =>
   apiGet<RentalDetailResponse>(`/api/v1/rentals/${rentalId}`);
 
-/* 신청 취소 (RENT-450). 수락 전, 신청자만 */
-export const cancelRentalRequest = (rentalId: number) =>
-  apiPatch<null>(`/api/v1/rentals/${rentalId}/cancel`);
+/* 신청, 거래 취소 (RENT-450). 수락 전은 신청자만 사유 없이, 수락 후 전달 전은 양쪽 모두 사유 필수(255자까지) */
+export const cancelRentalRequest = (rentalId: number, reason?: string) =>
+  apiPatch<null>(`/api/v1/rentals/${rentalId}/cancel`, reason ? { reason } : undefined);
 
 /* 신청 수락 (RENT-430, RENT-440). 기간이 겹치는 다른 신청은 서버가 무효 처리 */
 export const acceptRentalRequest = (rentalId: number) =>
@@ -44,7 +44,7 @@ export const advanceRental = (
 
 /* 내 거래 (MYP-601). BORROWER=빌린 옷, OWNER=빌려준 옷, 최신 신청순 */
 export const getMyRentals = (role: 'BORROWER' | 'OWNER') =>
-  apiGet<MyRentalResponse[]>('/api/v1/me/rentals', { role });
+  apiGet<MyRentalResponse[]>('/api/v1/users/me/rentals', { role });
 
 /* 체크포인트 사진 비교 (TRD-550) */
 export const getRentalCheckpoints = (rentalId: number) =>

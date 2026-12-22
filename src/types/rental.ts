@@ -107,6 +107,8 @@ export type RentalDetailResponse = {
   ownerNickname: string;
   borrowerId: number;
   borrowerNickname: string;
+  counterpartPhone: string | null; // 수락부터 반납까지, 완료 후에는 phoneHiddenAt 전까지만 공개
+  counterpartProfileImageUrl: string | null;
   startDate: string;
   endDate: string;
   tradeMethod: ApiTradeMethod;
@@ -125,4 +127,5 @@ export type RentalDetailResponse = {
   receivedAt?: string;
   returnedAt?: string;
   completedAt?: string;
+  phoneHiddenAt: string | null; // 완료 시각 + 7일
 };

@@ -9,7 +9,6 @@ import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { serverClothesId } from '../../api/clothing';
 import { getReceivedRentalRequests } from '../../api/rental';
 import { COLORS } from '../../constants/colors';
-import { DEMO_IDS } from '../../mocks/demoScenario';
 import { useClothingItems } from '../../state/clothingStore';
 import { findDemoUser, hoursLeft, overlaps, useRentalState } from '../../state/rentalStore';
 import type { ReceivedRentalRequestResponse, Rental } from '../../types/rental';
@@ -50,9 +49,9 @@ export default function ReceivedRequestsScreen({ navigation, route }: Props) {
   const cloth = clothId ? clothes.find((item) => item.id === clothId) : undefined;
 
   // shortcut: 서버 신청을 mock과 함께 보여 줍니다, 전체 API 연동 후 mock 제거
-  // 로그인 연동 전이라 서버의 '나'는 .env 토큰의 사용자입니다. 데모 등록자일 때만 부르고, 옷별 화면은 서버 옷일 때만 부릅니다
+  // 서버의 '나'는 로그인한 사용자입니다. 옷별 화면은 서버 옷일 때만 부릅니다
   const serverClothId = clothId ? serverClothesId(clothId) : undefined;
-  const skipServer = currentUserId !== DEMO_IDS.owner || (!!clothId && !serverClothId);
+  const skipServer = !!clothId && !serverClothId;
   const [server, setServer] = useState<{
     items: ReceivedRentalRequestResponse[];
     loading: boolean;

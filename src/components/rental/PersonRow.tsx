@@ -8,14 +8,15 @@ import RoundImage from '../common/RoundImage';
 interface PersonRowProps {
   name: string;
   sub: string;
+  imageUrl?: string;
   right?: React.ReactNode; // 남은 시간 뱃지, 문자하기 버튼 등
 }
 
 /* 신청자·거래 상대 한 줄 (프로필 원 · 이름 · 보조 정보) */
-export default function PersonRow({ name, sub, right }: PersonRowProps) {
+export default function PersonRow({ name, sub, imageUrl, right }: PersonRowProps) {
   return (
     <View style={styles.container}>
-      <RoundImage size={40} />
+      <RoundImage size={40} source={imageUrl ? { uri: imageUrl } : undefined} />
       <View style={styles.texts}>
         <Text style={styles.name} numberOfLines={1}>
           {name}
