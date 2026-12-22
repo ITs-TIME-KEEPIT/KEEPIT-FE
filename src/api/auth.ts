@@ -79,9 +79,21 @@ export async function signInWithKakao() {
   return 'AUTHENTICATED';
 }
 
-export async function registerProfile(nickname: string, phone: string, photoUri?: string) {
+export type SignupConsent = { termsAgreed: boolean; privacyAgreed: boolean };
+
+export async function registerProfile(
+  nickname: string,
+  phone: string,
+  consent: SignupConsent | undefined,
+  photoUri?: string,
+) {
   if (!signupToken) throw new ApiError('카카오 로그인을 다시 진행해주세요.', 401);
+  if (!consent?.termsAgreed || !consent.privacyAgreed) {
+    throw new ApiError('필수 약관에 동의해주세요.', 400, 'AUTH_400_5');
+  }
   const body = new FormData();
+  body.append('termsAgreed', String(consent.termsAgreed));
+  body.append('privacyAgreed', String(consent.privacyAgreed));
   body.append('nickname', nickname.trim());
   body.append('phone', phone.replace(/\D/g, ''));
   if (photoUri) {
