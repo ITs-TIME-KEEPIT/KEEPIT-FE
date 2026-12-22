@@ -2,9 +2,17 @@ import type { Category, ColorKey, Size } from '../constants/clothing';
 import type { Region } from '../constants/regions';
 import type { CapturedPhotos } from '../components/camera/photoPolicy';
 
+export type DetailPhoto = {
+  uri: string;
+  description: string;
+  kind: 'DETAIL' | 'DEFECT';
+  photoId?: number;
+};
+
 export type RegistrationDraft = {
   id: string;
   photos: CapturedPhotos;
+  detailPhotos: DetailPhoto[];
   title: string;
   category: Category | null;
   size: Size | null;

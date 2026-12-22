@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { PHOTO_PARTS, type PhotoPart } from '../components/camera/photoPolicy';
+import { REQUIRED_PHOTO_PARTS } from '../components/camera/photoPolicy';
 import { REGIONS, type Region } from '../constants/regions';
 import type { ColorKey } from '../constants/clothing';
 import type { RegistrationDraft } from '../types/registration';
@@ -106,10 +106,16 @@ export async function registerServerClothing(
   const { region, fields } = clothingFields(draft);
   const regionId = await findClothingRegionId(region);
   const photos = [];
-  for (const part of PHOTO_PARTS) {
-    const uri = draft.photos[part];
-    if (!uri) continue;
-    const key = part + ':' + uri;
+  const shots = [
+    ...REQUIRED_PHOTO_PARTS.map((part) => ({
+      uri: draft.photos[part]!,
+      kind: photoParts[part],
+      description: '',
+    })),
+    ...draft.detailPhotos,
+  ];
+  for (const { uri, kind, description } of shots) {
+    const key = uri;
     let imageId = uploaded.get(key);
     if (imageId === undefined) {
       imageId = await uploadPhoto(uri);
@@ -117,7 +123,8 @@ export async function registerServerClothing(
     }
     photos.push({
       imageId,
-      photoPart: serverPhotoPart(part, draft.hasDefect),
+      photoPart: kind,
+      description: description.trim() || undefined,
       sortOrder: photos.length,
     });
   }
@@ -131,10 +138,6 @@ export async function registerServerClothing(
   if (!Number.isSafeInteger(clothesId) || clothesId <= 0)
     throw new Error('등록 결과에서 옷 ID를 확인할 수 없어요.');
   return 'server-clothes:' + clothesId;
-}
-
-function serverPhotoPart(part: PhotoPart, hasDefect: boolean | null) {
-  return part === '디테일' && hasDefect ? 'DEFECT' : photoParts[part];
 }
 
 export type ClothingEdit = {
@@ -151,19 +154,29 @@ export async function getClothingEdit(id: string): Promise<ClothingEdit> {
   const region: Region =
     sido && REGIONS[sido].some((name) => name === district) ? { sido, district } : null;
   const period = original.unavailablePeriods?.[0];
-  const photos = original.photos ?? [];
+  const photos = [...(original.photos ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
   return {
     id,
     original,
     draft: {
       ...createRegistrationDraft(),
       photos: Object.fromEntries(
-        PHOTO_PARTS.flatMap((part) => {
-          const photo =
-            photos.find((item) => item.photoPart === photoParts[part]) ??
-            (part === '디테일' ? photos.find((item) => item.photoPart === 'DEFECT') : undefined);
+        REQUIRED_PHOTO_PARTS.flatMap((part) => {
+          const photo = photos.find((item) => item.photoPart === photoParts[part]);
           return photo ? [[part, photo.imageUrl]] : [];
         }),
+      ),
+      detailPhotos: photos.flatMap((photo) =>
+        photo.photoPart === 'DETAIL' || photo.photoPart === 'DEFECT'
+          ? [
+              {
+                uri: photo.imageUrl,
+                description: photo.description ?? '',
+                kind: photo.photoPart,
+                photoId: photo.photoId,
+              },
+            ]
+          : [],
       ),
       title: original.title,
       category: categoryLabels[original.category],
@@ -203,10 +216,16 @@ export async function updateServerClothing(edit: ClothingEdit, draft: Registrati
   const samePeriod =
     before.unavailable?.start === draft.unavailable?.start &&
     before.unavailable?.end === draft.unavailable?.end;
+  const changes = draft.detailPhotos.flatMap(({ photoId, description }) => {
+    const old = before.detailPhotos.find((p) => p.photoId === photoId);
+    if (!old || !photoId || old.description === description) return [];
+    return [{ photoId, description: description.trim() }];
+  });
   await apiPut<{ clothesId: number }>(`/api/v1/clothes/${edit.id}`, {
     ...fields,
     regionId: sameRegion ? original.region.regionId : await findClothingRegionId(region),
     laundryMethod: original.laundryMethod,
+    photos: changes.length ? changes : undefined,
     unavailablePeriods: samePeriod
       ? (original.unavailablePeriods ?? [])
       : toApiPeriods(draft.unavailable),

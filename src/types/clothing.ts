@@ -33,8 +33,14 @@ export type ClothItem = {
     unavailablePeriod?: { start: number; end: number };
     unavailablePeriods?: { startDate: string; endDate: string }[];
     photoUris?: string[];
+    photoDescriptions?: string[];
     photos?: { part: '전면' | '후면' | '라벨' | '디테일'; uri?: string }[];
     views?: number;
-    defect?: { count?: number; description: string; photoUris?: string[] };
+    defect?: {
+      count?: number;
+      description: string;
+      photoUris?: string[];
+      photoDescriptions?: string[];
+    };
   };
 };
