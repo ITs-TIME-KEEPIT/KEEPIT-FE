@@ -1,9 +1,14 @@
 import { useFonts } from 'expo-font';
-import { NavigationContainer } from '@react-navigation/native';
+import { onSessionExpired } from './src/api/auth';
+import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { API_DEMO_MODE } from './src/constants/demoMode';
 import { useRentalState } from './src/state/rentalStore';
 import RootNavigator from './src/navigation/RootNavigator';
 
+const rootRef = createNavigationContainerRef();
+onSessionExpired(() => {
+  if (rootRef.isReady()) rootRef.resetRoot({ index: 0, routes: [{ name: 'Onboarding' }] });
+});
 export default function App() {
   const { currentUserId } = useRentalState();
   const [fontsLoaded] = useFonts({
@@ -19,7 +24,7 @@ export default function App() {
   }
 
   return (
-    <NavigationContainer key={API_DEMO_MODE ? currentUserId : 'session'}>
+    <NavigationContainer ref={rootRef} key={API_DEMO_MODE ? currentUserId : 'session'}>
       <RootNavigator />
     </NavigationContainer>
   );

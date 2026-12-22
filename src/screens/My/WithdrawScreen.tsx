@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { View, Text, Pressable, ScrollView, StyleSheet, Keyboard } from 'react-native';
+import { withdrawMember, withdrawalCodes } from '../../api/auth';
+import { useMyProfile } from '../../api/members';
+import { API_DEMO_MODE } from '../../constants/demoMode';
+import { ApiError } from '../../api/client';
+import { Alert, View, Text, Pressable, ScrollView, StyleSheet, Keyboard } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -30,6 +34,9 @@ export default function WithdrawScreen({
   const { currentUserId, rentals } = useRentalState();
   const clothes = useClothingItems();
   const me = findDemoUser(currentUserId);
+  const { profile, error, retry } = useMyProfile();
+  const busy = useRef(false);
+  const [sending, setSending] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
   const [detail, setDetail] = useState('');
   const [agreed, setAgreed] = useState(false);
@@ -48,21 +55,50 @@ export default function WithdrawScreen({
   const clothCount = clothes.filter(
     (cloth) => cloth.ownerId === currentUserId && !cloth.deleted,
   ).length;
-  const lostInfo = [
-    { label: '닉네임', value: me?.name ?? '-' },
-    { label: '등록한 옷', value: `${clothCount}벌 · 사진 기록 포함` },
-    {
-      label: '완료된 거래 내역',
-      value: `${mine.filter((rental) => rental.stage === 'completed').length}건`,
-    },
-  ];
+  const lostInfo = !API_DEMO_MODE
+    ? [
+        { label: '닉네임', value: profile?.nickname ?? '-' },
+        { label: '등록한 옷', value: String(profile?.clothesCount ?? '-') + '벌' },
+      ]
+    : [
+        { label: '닉네임', value: me?.name ?? '-' },
+        { label: '등록한 옷', value: `${clothCount}벌 · 사진 기록 포함` },
+        {
+          label: '완료된 거래 내역',
+          value: `${mine.filter((rental) => rental.stage === 'completed').length}건`,
+        },
+      ];
 
-  const withdraw = () => {
+  const withdraw = async () => {
+    if (!agreed || busy.current) return;
+    if (!API_DEMO_MODE) {
+      if (!profile) return;
+      if (profile.inProgressRentalCount) {
+        setBlockedOpen(true);
+        return;
+      }
+      busy.current = true;
+      setSending(true);
+      try {
+        const code = reason ? withdrawalCodes[REASONS.indexOf(reason)] : undefined;
+        await withdrawMember(code, detail);
+        navigation.reset({ index: 0, routes: [{ name: 'Onboarding' }] });
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'USER_409_1') setBlockedOpen(true);
+        else if (e instanceof ApiError && e.code === 'USER_409_2')
+          Alert.alert('회원 탈퇴', '처리 중인 신고가 있어요. 처리가 끝난 후 다시 시도해주세요.');
+        else Alert.alert('회원 탈퇴', e instanceof Error ? e.message : '다시 시도해주세요.');
+      } finally {
+        busy.current = false;
+        setSending(false);
+      }
+      return;
+    }
+
     if (mine.some((rental) => ACTIVE_STAGES.includes(rental.stage))) {
       setBlockedOpen(true);
       return;
     }
-    // TODO: 회원 탈퇴 API 연동 (사유 reason · detail 함께 전송) 후 저장된 로그인 정보 삭제
     navigation.reset({ index: 0, routes: [{ name: 'Onboarding' }] });
   };
 
@@ -81,10 +117,11 @@ export default function WithdrawScreen({
           <View style={styles.intro}>
             <Text style={styles.title}>정말 탈퇴하시겠어요?</Text>
             <Text style={styles.description}>
-              탈퇴하면 아래 정보가 모두 사라지고 되돌릴 수 없어요
+              탈퇴하면 계정 정보가 삭제돼요. 거래 기록과 증빙 사진, 신고·손해배상 기록은 보관돼요.
             </Text>
           </View>
 
+          {error && <CtaButton title="다시 불러오기" onPress={retry} />}
           <View style={styles.lostInfo}>
             {lostInfo.map((row) => (
               <View key={row.label} style={styles.infoRow}>
@@ -101,7 +138,7 @@ export default function WithdrawScreen({
                 key={label}
                 label={label}
                 selected={reason === label}
-                onPress={() => setReason(label)}
+                onPress={() => setReason(reason === label ? null : label)}
               />
             ))}
             <AreaInputField
@@ -125,9 +162,9 @@ export default function WithdrawScreen({
             <CtaButton title="계속 이용할게요" onPress={() => navigation.goBack()} />
             <Pressable
               onPress={withdraw}
-              disabled={!agreed}
+              disabled={!agreed || sending || (!API_DEMO_MODE && !profile)}
               accessibilityRole="button"
-              accessibilityState={{ disabled: !agreed }}
+              accessibilityState={{ disabled: !agreed || sending || (!API_DEMO_MODE && !profile) }}
               hitSlop={8}
               style={styles.withdrawButton}
             >
