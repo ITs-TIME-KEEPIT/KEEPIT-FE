@@ -65,8 +65,12 @@ export const apiPost = <T>(path: string, payload?: FormData | object, token?: st
 
 export const apiPatch = <T>(path: string, payload?: object) => send<T>('PATCH', path, payload);
 
+export const apiPut = <T>(path: string, payload: object) => send<T>('PUT', path, payload);
+
+export const apiDelete = <T>(path: string) => send<T>('DELETE', path);
+
 async function send<T>(
-  method: 'POST' | 'PATCH',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   payload?: FormData | object,
   token?: string,

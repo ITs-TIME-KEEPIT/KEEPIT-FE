@@ -75,7 +75,7 @@ export const hoursUntil = (expiresAt: string, now = Date.now()) =>
 export const isServerRentalId = (id: string) => /^\d+$/.test(id);
 
 // 'YYYY-MM-DD'를 기기 시간대 자정으로 읽습니다. new Date('YYYY-MM-DD')는 UTC 자정이 됩니다
-const parseDay = (date: string) => new Date(`${date}T00:00:00`).getTime();
+export const parseDay = (date: string) => new Date(`${date}T00:00:00`).getTime();
 
 // 서버 응답을 기존 화면의 Rental 모양으로 바꿉니다. 사진, 세탁 안내 같은 로컬 전용 값은 비워 둡니다
 export const toRental = (

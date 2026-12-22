@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -34,17 +34,19 @@ import { CATEGORIES, SIZES } from '../../constants/clothing';
 import {
   clothingInfoErrors,
   createRegistrationDraft,
-  draftFromCloth,
   fillScenario,
   MEASUREMENT_LABELS,
   registrationErrors,
-  buildRegisteredCloth,
 } from '../../utils/registration';
 import type { RegistrationDraft } from '../../types/registration';
-import { registerServerClothing } from '../../api/clothingRegistration';
-import { updateClothing, useClothingItems } from '../../state/clothingStore';
-import { findDemoUser, getRentalState, useRentalState } from '../../state/rentalStore';
-import { hasActiveTrade } from '../../utils/myClothes';
+import { serverClothesId } from '../../api/clothing';
+import {
+  getClothingEdit,
+  registerServerClothing,
+  updateServerClothing,
+  type ClothingEdit,
+} from '../../api/clothingRegistration';
+import { getRentalState, useRentalState } from '../../state/rentalStore';
 import { formatDate } from '../../utils/formatDate';
 
 // 백엔드 없이 임시저장·재진입을 시연합니다. 앱 재시작 시 초기화됩니다.
@@ -89,20 +91,65 @@ function SelectRow({
     </Section>
   );
 }
-export default function ClothRegisterScreen({ navigation, route }: Props) {
-  const { currentUserId, rentals } = useRentalState();
-  const clothes = useClothingItems();
-  const editingId = route.params?.clothId;
-  const original = clothes.find(
-    (c) => c.id === editingId && c.ownerId === currentUserId && !c.deleted,
+export default function ClothRegisterScreen(props: Props) {
+  const editing = props.route.params?.clothId;
+  return editing ? (
+    <EditLoader {...props} id={serverClothesId(editing)} />
+  ) : (
+    <RegisterForm {...props} />
   );
+}
+
+/* 수정은 서버에 저장된 값을 먼저 불러온 뒤 폼을 엽니다 */
+function EditLoader({ id, ...props }: Props & { id?: string }) {
+  const [edit, setEdit] = useState<ClothingEdit>();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!id) return;
+    let alive = true;
+    getClothingEdit(id)
+      .then((data) => alive && setEdit(data))
+      .catch((reason: Error) => alive && setError(reason.message));
+    return () => {
+      alive = false;
+    };
+  }, [id, attempt]);
+
+  if (edit) return <RegisterForm {...props} edit={edit} />;
+  return (
+    <SafeAreaView style={styles.container}>
+      <Text style={styles.label}>
+        {!id ? '수정할 수 없는 옷이에요.' : error || '옷 정보를 불러오고 있어요.'}
+      </Text>
+      {!!error && (
+        <CtaButton
+          title="다시 시도"
+          onPress={() => {
+            setError('');
+            setAttempt((value) => value + 1);
+          }}
+        />
+      )}
+      <CtaButton title="돌아가기" onPress={() => props.navigation.goBack()} />
+    </SafeAreaView>
+  );
+}
+
+function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
+  const { currentUserId } = useRentalState();
   const [draftOwnerId] = useState(currentUserId);
-  const draftKey = `${draftOwnerId}:${editingId ?? 'new'}`;
-  const initialDraft = () =>
-    savedDrafts.get(draftKey) ?? (original ? draftFromCloth(original) : createRegistrationDraft());
+  const draftKey = `${draftOwnerId}:${edit?.id ?? 'new'}`;
+  const initialDraft = () => {
+    const saved = savedDrafts.get(draftKey);
+    // 서버 사진 주소는 만료되므로 임시저장한 수정본도 새로 받은 주소를 씁니다
+    if (edit) return saved ? { ...saved, photos: edit.draft.photos } : edit.draft;
+    return saved ?? createRegistrationDraft();
+  };
   const [draft, setDraft] = useState<RegistrationDraft>(initialDraft);
   const [phase, setPhase] = useState<'camera' | 'form' | 'trade'>(() =>
-    editingId || hasRequiredPhotos(initialDraft().photos) ? 'form' : 'camera',
+    edit || hasRequiredPhotos(initialDraft().photos) ? 'form' : 'camera',
   );
   const [pending, setPending] = useState(false);
   useFocusEffect(
@@ -147,11 +194,8 @@ export default function ClothRegisterScreen({ navigation, route }: Props) {
     setEnd(draft.unavailable ? new Date(draft.unavailable.end) : null);
     setCalendarOpen(true);
   };
-  const errors =
-    phase === 'trade'
-      ? registrationErrors(draft, !editingId)
-      : clothingInfoErrors(draft, !editingId);
-  const buttonTitle = phase === 'trade' ? (editingId ? '수정 완료' : '등록하기') : '다음';
+  const errors = phase === 'trade' ? registrationErrors(draft) : clothingInfoErrors(draft);
+  const buttonTitle = phase === 'trade' ? (edit ? '수정 완료' : '등록하기') : '다음';
   const submit = async () => {
     if (submitting.current) return;
     if (errors.length) {
@@ -163,26 +207,10 @@ export default function ClothRegisterScreen({ navigation, route }: Props) {
     try {
       if (getRentalState().currentUserId !== draftOwnerId)
         throw new Error('계정이 변경됐어요. 다시 등록해주세요.');
-      if (editingId) {
-        const owner = findDemoUser(draftOwnerId);
-        if (!owner) throw new Error('등록자 정보를 확인해주세요.');
-        const built = buildRegisteredCloth(draft, owner);
-        if (!original) throw new Error('수정할 옷을 찾을 수 없어요.');
-        const item = {
-          ...original,
-          ...built,
-          detail: {
-            ...original.detail,
-            ...built.detail!,
-            postedLabel: original.detail?.postedLabel,
-          },
-        };
-        // 색상·사이즈를 바꾼 경우 예전 표시 문자열을 남기지 않습니다.
-        if (original.size !== item.size) item.sizeLabel = undefined;
-        if (original.colors.join() !== item.colors.join()) item.colorLabel = undefined;
-        updateClothing(item, draftOwnerId);
+      if (edit) {
+        await updateServerClothing(edit, draft);
         savedDrafts.delete(draftKey);
-        navigation.replace('ClothDetail', { clothId: item.id });
+        navigation.goBack();
       } else {
         const clothId = await registerServerClothing(draft, uploaded.current);
         savedDrafts.delete(draftKey);
@@ -197,13 +225,6 @@ export default function ClothRegisterScreen({ navigation, route }: Props) {
       );
     }
   };
-  if (editingId && (!original || hasActiveTrade(rentals, editingId)))
-    return (
-      <SafeAreaView style={styles.container}>
-        <Text style={styles.label}>진행 중인 거래가 있거나 수정할 수 없는 옷이에요.</Text>
-        <CtaButton title="돌아가기" onPress={() => navigation.goBack()} />
-      </SafeAreaView>
-    );
   if (phase === 'camera')
     return (
       <PhotoCapture
@@ -262,20 +283,23 @@ export default function ClothRegisterScreen({ navigation, route }: Props) {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.photoRow}
             >
-              <Pressable
-                onPress={() => setPhase('camera')}
-                accessibilityRole="button"
-                accessibilityLabel="촬영한 사진 수정"
-                style={styles.photoButton}
-              >
-                <Image source={require('../../../assets/icons/camera.png')} style={styles.icon} />
-                <Text style={styles.small}>{Object.keys(draft.photos).length}/4</Text>
-              </Pressable>
+              {!edit && (
+                <Pressable
+                  onPress={() => setPhase('camera')}
+                  accessibilityRole="button"
+                  accessibilityLabel="촬영한 사진 수정"
+                  style={styles.photoButton}
+                >
+                  <Image source={require('../../../assets/icons/camera.png')} style={styles.icon} />
+                  <Text style={styles.small}>{Object.keys(draft.photos).length}/4</Text>
+                </Pressable>
+              )}
               {PHOTO_PARTS.map((part) =>
                 draft.photos[part] ? (
                   <Pressable
                     key={part}
                     onPress={() => setPhase('camera')}
+                    disabled={!!edit}
                     accessibilityRole="button"
                     accessibilityLabel={`${part} 사진 확인`}
                   >
@@ -285,7 +309,8 @@ export default function ClothRegisterScreen({ navigation, route }: Props) {
                 ) : null,
               )}
             </ScrollView>
-            {__DEV__ && (
+            {edit && <Note>등록할 때 찍은 사진과 하자 여부는 바꿀 수 없어요</Note>}
+            {__DEV__ && !edit && (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
@@ -381,11 +406,13 @@ export default function ClothRegisterScreen({ navigation, route }: Props) {
                 <RadioInputField
                   label="없음"
                   selected={draft.hasDefect === false}
+                  disabled={!!edit}
                   onPress={() => update('hasDefect', false)}
                 />
                 <RadioInputField
                   label="있음"
                   selected={draft.hasDefect === true}
+                  disabled={!!edit}
                   onPress={() => update('hasDefect', true)}
                 />
               </View>
@@ -393,6 +420,7 @@ export default function ClothRegisterScreen({ navigation, route }: Props) {
                 <View style={styles.defect}>
                   <Pressable
                     onPress={() => setPhase('camera')}
+                    disabled={!!edit}
                     accessibilityRole="button"
                     accessibilityLabel="디테일 하자 사진 촬영"
                     style={styles.photoButton}
@@ -421,7 +449,7 @@ export default function ClothRegisterScreen({ navigation, route }: Props) {
               placeholder="옷의 소재, 착용감, 보관 상태 등을 알려주세요"
               value={draft.description}
               onChangeText={(value) => update('description', value)}
-              maxLength={editingId ? 2000 : 500}
+              maxLength={500}
             />
           </>
         ) : (
@@ -522,7 +550,7 @@ export default function ClothRegisterScreen({ navigation, route }: Props) {
       </ScrollView>
       <View style={styles.footer}>
         {errors.length || pending ? (
-          <CtaDisabledButton title={pending ? '등록 중…' : buttonTitle} />
+          <CtaDisabledButton title={pending ? (edit ? '저장 중…' : '등록 중…') : buttonTitle} />
         ) : (
           <CtaButton
             title={buttonTitle}
