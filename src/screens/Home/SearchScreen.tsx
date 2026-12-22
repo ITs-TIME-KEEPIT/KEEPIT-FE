@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { View, Text, Image, Pressable, FlatList, StyleSheet, Keyboard } from 'react-native';
+import { Alert, View, Text, Image, Pressable, FlatList, StyleSheet, Keyboard } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { RootStackParamList } from '../../navigation/RootNavigator';
@@ -17,7 +17,7 @@ import Keepee from '../../components/common/Keepee';
 import { INITIAL_FILTER } from '../../types/filter';
 import type { DateRange, DetailFilter } from '../../types/filter';
 import { useClothingCatalog } from '../../api/clothing';
-import { useClothingFilterData } from '../../api/clothingFilters';
+import { clothingQuery, useClothingCount, useClothingFilterData } from '../../api/clothingFilters';
 import {
   clothBadges,
   filterClothItems,
@@ -37,7 +37,7 @@ export default function SearchScreen({
   navigation,
 }: NativeStackScreenProps<RootStackParamList, 'Search'>) {
   const { bottom } = useSafeAreaInsets();
-  const { items, catalogError, retryCatalog } = useClothingCatalog();
+
   const listRef = useRef<FlatList>(null);
   const [text, setText] = useState('');
   const [query, setQuery] = useState(''); // 검색 버튼을 누른 검색어
@@ -57,21 +57,30 @@ export default function SearchScreen({
   const search = (keyword: string) => {
     const trimmed = keyword.trim();
     if (!trimmed) return;
+    if (trimmed.length > 30) {
+      Alert.alert('검색어 확인', '검색어는 30자 이내로 입력해주세요.');
+      return;
+    }
     Keyboard.dismiss();
     setText(trimmed);
     setQuery(trimmed);
     updateRecent([trimmed, ...recent.filter((word) => word !== trimmed)].slice(0, MAX_RECENT));
   };
 
+  const context = { category, dateRange, keyword: query };
+  const { items, catalog, catalogError, retryCatalog, loading } = useClothingCatalog(
+    query ? clothingQuery(context, appliedFilter) : null,
+  );
+  const resultCount = useClothingCount(context, appliedFilter, !!query && !!catalog);
   const matched = items.filter(
     (item) => !item.hidden && !item.deleted && matchesQuery(item, query),
   );
   const filterData = useClothingFilterData(
-    query ? filterClothItems(matched, category, INITIAL_FILTER) : [],
+    !catalog && query ? filterClothItems(matched, category, INITIAL_FILTER) : [],
     dateRange,
     filterOpen || appliedFilter.colors.length > 0,
   );
-  const results = filterClothItems(filterData.filteredItems, category, appliedFilter);
+  const results = catalog ?? filterClothItems(filterData.filteredItems, category, appliedFilter);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -108,7 +117,9 @@ export default function SearchScreen({
           서버 목록을 불러오지 못했어요. 눌러서 다시 시도
         </Text>
       )}
-      {filterData.loading && <Text style={styles.catalogNotice}>필터 정보를 불러오고 있어요</Text>}
+      {(loading || filterData.loading) && (
+        <Text style={styles.catalogNotice}>필터 정보를 불러오고 있어요</Text>
+      )}
       {filterData.error && (
         <Text accessibilityRole="button" onPress={filterData.retry} style={styles.catalogNotice}>
           일부 옷의 필터 정보를 확인하지 못했어요. 눌러서 다시 시도
@@ -151,9 +162,9 @@ export default function SearchScreen({
         </View>
       ) : (
         <View style={styles.resultArea}>
-          {results.length > 0 && (
+          {!loading && !catalogError && (
             <Text style={styles.count}>
-              검색 결과 <Text style={styles.countNumber}>{results.length}개</Text>
+              검색 결과 <Text style={styles.countNumber}>{resultCount ?? results.length}개</Text>
             </Text>
           )}
 
@@ -190,7 +201,7 @@ export default function SearchScreen({
               />
             )}
             ListEmptyComponent={
-              filterData.loading || filterData.error ? undefined : (
+              loading || filterData.loading || filterData.error ? undefined : (
                 <View style={styles.empty}>
                   <Keepee motion="error" style={styles.character} />
                   <Text style={styles.emptyTitle}>{`'${query}'에 맞는 옷이 없어요`}</Text>
@@ -228,10 +239,13 @@ export default function SearchScreen({
       <FilterSheet
         visible={filterOpen}
         value={appliedFilter}
+        context={context}
         countFor={(filter) =>
-          (dateRange || filter.colors.length > 0) && (filterData.loading || filterData.error)
+          catalog || loading
             ? undefined
-            : filterClothItems(filterData.filteredItems, category, filter).length
+            : (dateRange || filter.colors.length > 0) && (filterData.loading || filterData.error)
+              ? undefined
+              : filterClothItems(filterData.filteredItems, category, filter).length
         }
         onApply={(filter) => {
           setAppliedFilter(filter);

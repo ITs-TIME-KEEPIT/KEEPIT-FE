@@ -18,12 +18,12 @@ import type { Region } from '../../constants/regions';
 import { INITIAL_FILTER } from '../../types/filter';
 import type { DateRange, DetailFilter } from '../../types/filter';
 import { useClothingCatalog } from '../../api/clothing';
-import { useClothingFilterData } from '../../api/clothingFilters';
+import { clothingQuery, useClothingFilterData } from '../../api/clothingFilters';
 import { clothBadges, filterClothItems, isFilterActive } from '../../utils/filterClothItems';
 
 export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
   const { bottom } = useSafeAreaInsets();
-  const { items, catalog, catalogError, retryCatalog } = useClothingCatalog();
+
   const [category, setCategory] = useState<CategoryChip>('전체');
   const [appliedFilter, setAppliedFilter] = useState<DetailFilter>(INITIAL_FILTER);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -43,13 +43,20 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
     }).start();
   }, [scrolled, fabCollapse]);
 
+  const context = { category, dateRange, region };
+  const { items, catalog, catalogError, retryCatalog, loading } = useClothingCatalog(
+    clothingQuery(context, appliedFilter),
+    region,
+  );
+
   const visibleItems = items.filter((item) => !item.hidden && !item.deleted);
   const filterData = useClothingFilterData(
-    filterClothItems(visibleItems, category, INITIAL_FILTER, region),
+    catalog ? [] : filterClothItems(visibleItems, category, INITIAL_FILTER, region),
     dateRange,
     filterOpen || appliedFilter.colors.length > 0,
   );
-  const clothes = filterClothItems(filterData.filteredItems, category, appliedFilter, region);
+  const clothes =
+    catalog ?? filterClothItems(filterData.filteredItems, category, appliedFilter, region);
   const filterActive = isFilterActive(appliedFilter);
 
   return (
@@ -67,7 +74,9 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
         </Text>
       )}
 
-      {filterData.loading && <Text style={styles.catalogNotice}>필터 정보를 불러오고 있어요</Text>}
+      {(loading || filterData.loading) && (
+        <Text style={styles.catalogNotice}>필터 정보를 불러오고 있어요</Text>
+      )}
       {filterData.error && (
         <Text accessibilityRole="button" onPress={filterData.retry} style={styles.catalogNotice}>
           일부 옷의 필터 정보를 확인하지 못했어요. 눌러서 다시 시도
@@ -107,7 +116,7 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
             />
           )}
           ListEmptyComponent={
-            filterData.loading || filterData.error ? undefined : (
+            loading || filterData.loading || filterData.error ? undefined : (
               <View style={styles.empty}>
                 <Keepee motion="error" style={styles.character} />
                 <Text style={styles.emptyTitle}>조건에 맞는 옷이 없어요</Text>
@@ -167,10 +176,13 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
       <FilterSheet
         visible={filterOpen}
         value={appliedFilter}
+        context={context}
         countFor={(filter) =>
-          (dateRange || filter.colors.length > 0) && (filterData.loading || filterData.error)
+          catalog || loading
             ? undefined
-            : filterClothItems(filterData.filteredItems, category, filter, region).length
+            : (dateRange || filter.colors.length > 0) && (filterData.loading || filterData.error)
+              ? undefined
+              : filterClothItems(filterData.filteredItems, category, filter, region).length
         }
         onApply={(filter) => {
           setAppliedFilter(filter);

@@ -27,7 +27,7 @@ export const measurementLabels = {
   hemWidth: '밑단단면',
 } as const;
 
-type Card = {
+export type Card = {
   clothesId: number;
   thumbnailUrl?: string;
   title: string;
@@ -55,7 +55,7 @@ export type ClothingDetailResponse = Omit<Card, 'thumbnailUrl'> & {
     sortOrder: number;
     imageUrl: string;
   }[];
-  owner: { nickname: string };
+  owner: { userId: number; nickname: string; profileImageUrl?: string | null };
 };
 
 type Availability = {
@@ -115,7 +115,7 @@ export async function findClothingRegionId(region: NonNullable<Region>) {
   throw new Error('선택한 지역의 서버 ID를 확인할 수 없어요. 서버 지역 ID 목록을 확인해주세요.');
 }
 
-function toCard(card: Card): ClothItem {
+export function toCard(card: Card): ClothItem {
   return {
     id: 'server-clothes:' + card.clothesId,
     title: card.title,
@@ -135,19 +135,33 @@ function toCard(card: Card): ClothItem {
   };
 }
 
-async function getCatalog() {
+export async function withRegion(filters: string, region?: Region) {
+  if (!region) return filters;
+  const id = await findClothingRegionId(region);
+  return (filters ? filters + '&' : '') + 'regionId=' + id;
+}
+async function getCatalog(filters = '') {
   const demoUserId = API_DEMO_MODE ? getRentalState().currentUserId : undefined;
   const items = new Map<string, ClothItem>();
   // Swagger 기준 cursor 방식: 처음엔 cursor 없이, 다음 묶음은 응답의 nextCursor로 요청합니다
   let cursor: number | undefined;
   let hasNext: boolean;
+  const seenCursors = new Set<number>();
   do {
     const result = await apiGet<{ content: Card[]; nextCursor?: number; hasNext: boolean }>(
-      '/api/v1/clothes',
-      { cursor, size: 50 },
+      '/api/v1/clothes?' +
+        (filters ? filters + '&' : '') +
+        'size=50' +
+        (cursor === undefined ? '' : '&cursor=' + cursor),
     );
     if (demoUserId && demoUserId !== getRentalState().currentUserId) return [];
-    if (result.hasNext && (!result.content.length || result.nextCursor === undefined)) {
+    if (
+      result.hasNext &&
+      (!result.content.length ||
+        !Number.isSafeInteger(result.nextCursor) ||
+        result.nextCursor === undefined ||
+        seenCursors.has(result.nextCursor))
+    ) {
       throw new Error('옷 목록 페이지 정보가 올바르지 않습니다.');
     }
     for (const card of result.content) {
@@ -156,6 +170,7 @@ async function getCatalog() {
       if (!items.has(item.id)) items.set(item.id, item);
     }
     cursor = result.nextCursor;
+    if (cursor !== undefined) seenCursors.add(cursor);
     hasNext = result.hasNext;
   } while (hasNext);
   return [...items.values()];
@@ -180,10 +195,9 @@ export function refreshCatalog() {
 
 const mockIds = new Set(MOCK_CLOTH_ITEMS.map((item) => item.id));
 
-export function useClothingCatalog() {
+export function useClothingCatalog(filters: string | null = '', region?: Region) {
   const local = useClothingItems();
-  const [catalog, setCatalog] = useState<ClothItem[]>();
-  const [catalogError, setCatalogError] = useState(false);
+  const [result, setResult] = useState<{ key: string; catalog?: ClothItem[]; error?: boolean }>();
   const [attempt, setAttempt] = useState(0);
   const version = useSyncExternalStore(
     subscribeCatalog,
@@ -191,39 +205,47 @@ export function useClothingCatalog() {
     () => catalogVersion,
   );
 
+  const key = JSON.stringify([filters, region, attempt, version]);
+  const current = result?.key === key ? result : undefined;
+  const catalog = current?.catalog;
   useEffect(() => {
+    if (filters === null) return;
     let active = true;
-    const request = API_DEMO_MODE
-      ? getCatalog()
-      : (catalogRequest ??= getCatalog().finally(() => {
-          catalogRequest = undefined;
-        }));
+    const request =
+      filters || region
+        ? withRegion(filters, region).then((query) => getCatalog(query))
+        : API_DEMO_MODE
+          ? getCatalog()
+          : (catalogRequest ??= getCatalog().finally(() => {
+              catalogRequest = undefined;
+            }));
     request.then(
       (items) => {
         if (!active) return;
-        setCatalog(items);
-        setCatalogError(false);
+        setResult({ key, catalog: items });
       },
       () => {
-        if (active) setCatalogError(true);
+        if (active) setResult({ key, error: true });
       },
     );
     return () => {
       active = false;
     };
-  }, [attempt, version]);
+  }, [key, filters, region]);
 
   const items = API_DEMO_MODE
     ? (catalog ?? [])
     : catalog
       ? [...local.filter((item) => !mockIds.has(item.id)), ...catalog]
-      : local;
+      : current?.error
+        ? local
+        : [];
   return {
     items,
     catalog,
-    catalogError,
+    catalogError: current?.error,
+    loading: filters !== null && !current,
     retryCatalog: () => {
-      setCatalogError(false);
       setAttempt((value) => value + 1);
     },
   };
@@ -246,10 +268,12 @@ export async function getClothingDetail(id: string): Promise<ClothItem> {
   return {
     ...card,
     colors: (clothing.colors ?? []).map((color) => color.toLowerCase() as ColorKey),
+    ownerId: clothing.owner.userId ? String(clothing.owner.userId) : undefined,
     hidden: clothing.status === 'PAUSED',
     detail: {
       ...card.detail,
       ownerName: clothing.owner.nickname,
+      ownerPhoto: clothing.owner.profileImageUrl ?? undefined,
       description: clothing.description,
       shippingFee: clothing.deliveryFee ?? undefined,
       laundry:

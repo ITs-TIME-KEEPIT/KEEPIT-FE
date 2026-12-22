@@ -22,6 +22,7 @@ export type ClothItem = {
   // UI 시연용 상세 데이터. API 연동 때 서버 응답으로 교체합니다.
   detail?: {
     ownerName: string;
+    ownerPhoto?: string;
     postedLabel?: string;
     registeredAt?: number; // 사진 비교의 1단계 촬영 시각
     description?: string;
