@@ -187,7 +187,7 @@ export default function ProfileSetupScreen({ navigation, route }: Props) {
         (error.status === 401 || error.code === 'AUTH_409_1')
       ) {
         Alert.alert('프로필 등록', '카카오 로그인을 다시 진행해주세요.');
-        navigation.goBack();
+        navigation.popTo('Onboarding');
       } else {
         Alert.alert('프로필 등록', error instanceof Error ? error.message : '다시 시도해주세요.');
       }

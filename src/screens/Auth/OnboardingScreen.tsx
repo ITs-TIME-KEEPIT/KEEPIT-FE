@@ -50,7 +50,7 @@ export default function OnboardingScreen({
     setLoggingIn(true);
     try {
       const status = await signInWithKakao();
-      if (status === 'PROFILE_REQUIRED') navigation.navigate('ProfileSetup');
+      if (status === 'PROFILE_REQUIRED') navigation.navigate('TermsAgreement');
       else navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
     } catch (error) {
       Alert.alert('카카오 로그인', error instanceof Error ? error.message : '다시 시도해주세요.');
