@@ -130,12 +130,16 @@ export default function ClothDetailScreen({ navigation, route }: Props) {
         <Pressable
           style={styles.profile}
           accessibilityRole="button"
-          disabled={!!remoteId}
+          disabled={!item.ownerId}
           accessibilityLabel="등록자 프로필"
           onPress={() => navigation.navigate('UserProfile', { userId: item.ownerId ?? '' })}
         >
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>Aa</Text>
+            {detail?.ownerPhoto ? (
+              <Image source={{ uri: detail.ownerPhoto }} style={styles.avatar} />
+            ) : (
+              <Text style={styles.avatarText}>{detail?.ownerName?.slice(0, 1) || 'Aa'}</Text>
+            )}
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.profileName}>{detail?.ownerName ?? '등록자'}</Text>

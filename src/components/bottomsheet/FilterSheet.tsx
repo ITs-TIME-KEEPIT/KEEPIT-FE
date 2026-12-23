@@ -1,3 +1,4 @@
+import { useClothingCount, type FilterContext } from '../../api/clothingFilters';
 import React, { useState } from 'react';
 import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
 
@@ -23,6 +24,7 @@ const TAB_HEADINGS: Record<Tab, { title: string; hint: string }> = {
 interface FilterSheetProps {
   visible: boolean;
   value: DetailFilter; // 홈에 적용된 필터
+  context: FilterContext;
   countFor: (filter: DetailFilter) => number | undefined; // 실시간 개수 계산
   onApply: (filter: DetailFilter) => void;
   onClose: () => void;
@@ -31,6 +33,7 @@ interface FilterSheetProps {
 export default function FilterSheet({
   visible,
   value,
+  context,
   countFor,
   onApply,
   onClose,
@@ -48,7 +51,8 @@ export default function FilterSheet({
     }
   }
 
-  const count = countFor(draft);
+  const serverCount = useClothingCount(context, draft, visible);
+  const count = serverCount ?? countFor(draft);
 
   // 가격 조건 표시 방법은 디자인 확인 전이라 생략
   const tabLabel = (t: Tab) => {
