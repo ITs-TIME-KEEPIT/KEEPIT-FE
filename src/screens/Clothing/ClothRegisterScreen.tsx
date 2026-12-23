@@ -15,7 +15,13 @@ import { StatusBar } from 'expo-status-bar';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import PhotoCapture from '../../components/camera/PhotoCapture';
-import { hasRequiredPhotos, PHOTO_PARTS } from '../../components/camera/photoPolicy';
+import {
+  hasRequiredPhotos,
+  REQUIRED_PHOTO_PARTS,
+  MAX_DETAILS,
+  MAX_CLOTHING_PHOTOS,
+  type PhotoPart,
+} from '../../components/camera/photoPolicy';
 import TextInputField from '../../components/common/TextInputField';
 import AreaInputField from '../../components/common/AreaInputField';
 import ChipButton from '../../components/common/ChipButton';
@@ -38,8 +44,14 @@ import {
   MEASUREMENT_LABELS,
   registrationErrors,
 } from '../../utils/registration';
-import type { RegistrationDraft } from '../../types/registration';
-import { serverClothesId } from '../../api/clothing';
+import type { DetailPhoto, RegistrationDraft } from '../../types/registration';
+import RentalInfoCard from '../../components/clothing/RentalInfoCard';
+import {
+  getClothingAvailability,
+  laundryText,
+  serverClothesId,
+  type Availability,
+} from '../../api/clothing';
 import {
   getClothingEdit,
   registerServerClothing,
@@ -144,23 +156,92 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
   const initialDraft = () => {
     const saved = savedDrafts.get(draftKey);
     // 서버 사진 주소는 만료되므로 임시저장한 수정본도 새로 받은 주소를 씁니다
-    if (edit) return saved ? { ...saved, photos: edit.draft.photos } : edit.draft;
+    if (edit)
+      return saved
+        ? {
+            ...saved,
+            photos: edit.draft.photos,
+            detailPhotos: edit.draft.detailPhotos.map((photo) => ({
+              ...photo,
+              description:
+                saved.detailPhotos.find((item) => item.photoId === photo.photoId)?.description ??
+                photo.description,
+            })),
+          }
+        : edit.draft;
     return saved ?? createRegistrationDraft();
   };
   const [draft, setDraft] = useState<RegistrationDraft>(initialDraft);
+  const [schedule, setSchedule] = useState<Availability | null>();
+  useEffect(() => {
+    if (!edit) return;
+    let active = true;
+    getClothingAvailability(edit.id).then(
+      (data) => {
+        if (active) setSchedule(data);
+      },
+      () => {
+        if (active) setSchedule(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [edit]);
+  const datesChanged =
+    edit &&
+    (draft.unavailable?.start !== edit.draft.unavailable?.start ||
+      draft.unavailable?.end !== edit.draft.unavailable?.end ||
+      draft.shippingAvailable !== edit.draft.shippingAvailable);
+  const [cameraPart, setCameraPart] = useState<PhotoPart>();
   const [phase, setPhase] = useState<'camera' | 'form' | 'trade'>(() =>
     edit || hasRequiredPhotos(initialDraft().photos) ? 'form' : 'camera',
   );
+  const [detailIndex, setDetailIndex] = useState(0);
+  const [newKind, setNewKind] = useState<DetailPhoto['kind']>('DETAIL');
+  const details = draft.detailPhotos;
+  const selected = details[detailIndex];
+  const full = details.length >= MAX_DETAILS;
+  const openCamera = (
+    part?: PhotoPart,
+    index = details.length,
+    kind: DetailPhoto['kind'] = 'DETAIL',
+  ) => {
+    if (index >= MAX_DETAILS && (!part || part === '디테일')) {
+      Alert.alert(
+        '사진은 10장까지 등록할 수 있어요',
+        '추가하려면 기존 디테일 사진을 삭제해주세요.',
+      );
+      return;
+    }
+    setDetailIndex(Math.min(index, MAX_DETAILS - 1));
+    setNewKind(kind);
+    setCameraPart(part);
+    setPhase('camera');
+  };
+  const updateDetail = (changes: Partial<DetailPhoto>) =>
+    update(
+      'detailPhotos',
+      details.map((photo, i) => (i === detailIndex ? { ...photo, ...changes } : photo)),
+    );
+  const removeDetail = () => {
+    update(
+      'detailPhotos',
+      details.filter((_, i) => i !== detailIndex),
+    );
+    setDetailIndex(Math.max(0, detailIndex - 1));
+  };
   const [pending, setPending] = useState(false);
   useFocusEffect(
     useCallback(() => {
-      if (phase !== 'trade') return;
+      if (phase === 'form') return;
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (phase === 'camera' && !hasRequiredPhotos(draft.photos)) return false;
         if (!pending) setPhase('form');
         return true;
       });
       return () => subscription.remove();
-    }, [phase, pending]),
+    }, [phase, pending, draft.photos]),
   );
   const [regionOpen, setRegionOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -171,24 +252,28 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
   const update = <K extends keyof RegistrationDraft>(key: K, value: RegistrationDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const close = () =>
-    Alert.alert('등록을 나갈까요?', '작성 중인 내용을 임시저장할 수 있어요.', [
-      { text: '계속 작성', style: 'cancel' },
-      {
-        text: '저장하지 않고 나가기',
-        style: 'destructive',
-        onPress: () => {
-          savedDrafts.delete(draftKey);
-          navigation.goBack();
+    Alert.alert(
+      edit ? '수정을 나갈까요?' : '등록을 나갈까요?',
+      '작성 중인 내용을 임시저장할 수 있어요.',
+      [
+        { text: '계속 작성', style: 'cancel' },
+        {
+          text: '저장하지 않고 나가기',
+          style: 'destructive',
+          onPress: () => {
+            savedDrafts.delete(draftKey);
+            navigation.goBack();
+          },
         },
-      },
-      {
-        text: '임시저장 후 나가기',
-        onPress: () => {
-          savedDrafts.set(draftKey, draft);
-          navigation.goBack();
+        {
+          text: '임시저장 후 나가기',
+          onPress: () => {
+            savedDrafts.set(draftKey, draft);
+            navigation.goBack();
+          },
         },
-      },
-    ]);
+      ],
+    );
   const openCalendar = () => {
     setStart(draft.unavailable ? new Date(draft.unavailable.start) : null);
     setEnd(draft.unavailable ? new Date(draft.unavailable.end) : null);
@@ -228,11 +313,37 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
   if (phase === 'camera')
     return (
       <PhotoCapture
-        initialPhotos={draft.photos}
-        onPhotosChange={(photos) => update('photos', photos)}
-        onClose={() => (hasRequiredPhotos(draft.photos) ? setPhase('form') : close())}
-        onNext={(photos) => {
-          update('photos', photos);
+        initialPhotos={{ ...draft.photos, 디테일: selected?.uri }}
+        initialPart={cameraPart}
+        extra={{
+          count: REQUIRED_PHOTO_PARTS.length + details.length,
+          defect: (selected?.kind ?? newKind) === 'DEFECT',
+          add: full
+            ? undefined
+            : () => {
+                setDetailIndex(details.length);
+                setNewKind('DETAIL');
+              },
+        }}
+        onPhotosChange={(photos, part) => {
+          if (part !== '디테일') {
+            update('photos', { ...draft.photos, [part]: photos[part] });
+            return;
+          }
+          const uri = photos.디테일;
+          if (!uri) return;
+          if (selected) updateDetail({ uri });
+          else if (!full)
+            update('detailPhotos', [...details, { uri, kind: newKind, description: '' }]);
+        }}
+        onClose={() => {
+          if (hasRequiredPhotos(draft.photos)) {
+            setDetailIndex(Math.min(detailIndex, Math.max(0, details.length - 1)));
+            setPhase('form');
+          } else close();
+        }}
+        onNext={() => {
+          setDetailIndex(Math.min(detailIndex, Math.max(0, details.length - 1)));
           setPhase('form');
         }}
       />
@@ -242,10 +353,13 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
       <StatusBar style="dark" />
       <View style={styles.header}>
         <Pressable
+          style={styles.headerLeft}
           disabled={pending}
           onPress={phase === 'trade' ? () => setPhase('form') : close}
           accessibilityRole="button"
-          accessibilityLabel={phase === 'trade' ? '옷 정보 입력으로 돌아가기' : '등록 닫기'}
+          accessibilityLabel={
+            phase === 'trade' ? '옷 정보로 돌아가기' : edit ? '수정 닫기' : '등록 닫기'
+          }
           hitSlop={10}
         >
           <Image
@@ -257,8 +371,18 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
             style={styles.icon}
           />
         </Pressable>
-        <Text style={styles.heading}>{phase === 'trade' ? '거래 정보 입력' : '옷 정보 입력'}</Text>
+        <Text style={styles.heading}>
+          {edit
+            ? phase === 'trade'
+              ? '대여 정보 수정'
+              : '옷 정보 수정'
+            : phase === 'trade'
+              ? '거래 정보 입력'
+              : '옷 정보 입력'}
+        </Text>
         <Pressable
+          style={styles.headerRight}
+          disabled={pending}
           onPress={() => {
             savedDrafts.set(draftKey, draft);
             Alert.alert('임시저장', '앱을 종료하기 전까지 작성한 내용을 보관해요.');
@@ -285,20 +409,22 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
             >
               {!edit && (
                 <Pressable
-                  onPress={() => setPhase('camera')}
+                  onPress={() => openCamera()}
                   accessibilityRole="button"
-                  accessibilityLabel="촬영한 사진 수정"
+                  accessibilityLabel="디테일 사진 추가"
                   style={styles.photoButton}
                 >
                   <Image source={require('../../../assets/icons/camera.png')} style={styles.icon} />
-                  <Text style={styles.small}>{Object.keys(draft.photos).length}/4</Text>
+                  <Text style={styles.small}>
+                    {REQUIRED_PHOTO_PARTS.length + details.length}/{MAX_CLOTHING_PHOTOS}
+                  </Text>
                 </Pressable>
               )}
-              {PHOTO_PARTS.map((part) =>
+              {REQUIRED_PHOTO_PARTS.map((part) =>
                 draft.photos[part] ? (
                   <Pressable
                     key={part}
-                    onPress={() => setPhase('camera')}
+                    onPress={() => openCamera(part)}
                     disabled={!!edit}
                     accessibilityRole="button"
                     accessibilityLabel={`${part} 사진 확인`}
@@ -308,7 +434,77 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
                   </Pressable>
                 ) : null,
               )}
+              {details.map((photo, i) => (
+                <Pressable
+                  key={photo.photoId ?? photo.uri}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: i === detailIndex }}
+                  onPress={() => setDetailIndex(i)}
+                >
+                  <Image
+                    source={{ uri: photo.uri }}
+                    style={[styles.thumbnail, i === detailIndex && styles.selectedPhoto]}
+                  />
+                  <Text style={styles.small}>
+                    {photo.kind === 'DEFECT' ? '하자' : '디테일'} {i + 1}
+                  </Text>
+                </Pressable>
+              ))}
             </ScrollView>
+            {selected && (
+              <View style={styles.section}>
+                <TextInputField
+                  label={
+                    (selected.kind === 'DEFECT' ? '하자' : '디테일') +
+                    ' 사진 ' +
+                    (detailIndex + 1) +
+                    ' 설명 [선택]'
+                  }
+                  placeholder="사진 설명을 100자 이내로 입력해주세요"
+                  value={selected.description}
+                  onChangeText={(text) => updateDetail({ description: text.slice(0, 100) })}
+                />
+                <View style={styles.photoActions}>
+                  <Text style={styles.small}>{selected.description.length}/100</Text>
+                  {!edit && (
+                    <>
+                      <Pressable
+                        accessibilityRole="button"
+                        style={styles.actionButton}
+                        onPress={() => {
+                          const kind = selected.kind === 'DETAIL' ? 'DEFECT' : 'DETAIL';
+                          updateDetail({ kind });
+                          if (kind === 'DEFECT') update('hasDefect', true);
+                        }}
+                      >
+                        <Text style={styles.link}>
+                          {selected.kind === 'DETAIL' ? '하자로 표시' : '디테일로 변경'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        style={styles.actionButton}
+                        onPress={() => openCamera('디테일', detailIndex)}
+                      >
+                        <Text style={styles.link}>재촬영</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        style={styles.actionButton}
+                        onPress={() =>
+                          Alert.alert('사진을 삭제할까요?', '사진과 설명이 함께 삭제돼요.', [
+                            { text: '취소', style: 'cancel' },
+                            { text: '삭제', style: 'destructive', onPress: removeDetail },
+                          ])
+                        }
+                      >
+                        <Text style={styles.error}>삭제</Text>
+                      </Pressable>
+                    </>
+                  )}
+                </View>
+              </View>
+            )}
             {edit && <Note>등록할 때 찍은 사진과 하자 여부는 바꿀 수 없어요</Note>}
             {__DEV__ && !edit && (
               <Pressable
@@ -407,7 +603,16 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
                   label="없음"
                   selected={draft.hasDefect === false}
                   disabled={!!edit}
-                  onPress={() => update('hasDefect', false)}
+                  onPress={() =>
+                    setDraft((current) => ({
+                      ...current,
+                      hasDefect: false,
+                      detailPhotos: current.detailPhotos.map((photo) => ({
+                        ...photo,
+                        kind: 'DETAIL',
+                      })),
+                    }))
+                  }
                 />
                 <RadioInputField
                   label="있음"
@@ -418,22 +623,24 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
               </View>
               {draft.hasDefect && (
                 <View style={styles.defect}>
-                  <Pressable
-                    onPress={() => setPhase('camera')}
-                    disabled={!!edit}
-                    accessibilityRole="button"
-                    accessibilityLabel="디테일 하자 사진 촬영"
-                    style={styles.photoButton}
-                  >
-                    {draft.photos.디테일 ? (
-                      <Image source={{ uri: draft.photos.디테일 }} style={styles.thumbnail} />
-                    ) : (
+                  {!edit && (
+                    <Pressable
+                      onPress={() => openCamera('디테일', details.length, 'DEFECT')}
+                      accessibilityRole="button"
+                      accessibilityLabel="하자 사진 추가"
+                      style={styles.photoButton}
+                    >
                       <Image
                         source={require('../../../assets/icons/camera.png')}
                         style={styles.icon}
                       />
-                    )}
-                  </Pressable>
+                      <Text style={styles.small}>하자 추가</Text>
+                    </Pressable>
+                  )}
+                  <Text style={styles.small}>
+                    하자 사진 {details.filter((p) => p.kind === 'DEFECT').length}장 · 위 사진
+                    목록에서 설명을 입력할 수 있어요
+                  </Text>
                   <AreaInputField
                     label="하자 설명 *"
                     placeholder="하자의 위치와 상태를 알려주세요"
@@ -454,6 +661,22 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
           </>
         ) : (
           <>
+            {edit && (
+              <RentalInfoCard
+                price={draft.price ? Number(draft.price) : undefined}
+                fee={draft.shippingFee ? Number(draft.shippingFee) : undefined}
+                shipping={draft.shippingAvailable}
+                district={draft.region?.district}
+                laundry={laundryText(
+                  draft.laundryBy === 'owner' ? 'OWNER' : 'BORROWER',
+                  edit.original.laundryMethod,
+                )}
+                schedule={datesChanged ? undefined : (schedule ?? undefined)}
+                period={
+                  datesChanged ? '저장 후 확인' : schedule === null ? '조회 실패' : '확인 중…'
+                }
+              />
+            )}
             <SelectRow
               label="거래 가능 지역 *"
               value={
@@ -517,7 +740,7 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
             {draft.shippingAvailable && (
               <Section label="택배비 [택배 가능일 때 필수]">
                 <TextInputField
-                  label="보내는 택배비"
+                  label="택배비 (편도 · 택배 선택 시)"
                   placeholder="₩ 택배비"
                   keyboardType="number-pad"
                   value={draft.shippingFee}
@@ -574,7 +797,7 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
         footer={
           start && end ? (
             <CtaButton
-              title="이 날짜로 보기"
+              title="선택 완료"
               onPress={() => {
                 setDraft((current) => ({
                   ...current,
@@ -585,7 +808,7 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
               }}
             />
           ) : (
-            <CtaDisabledButton title="이 날짜로 보기" />
+            <CtaDisabledButton title="선택 완료" />
           )
         }
       >
@@ -610,6 +833,17 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.white },
   flex: { flex: 1 },
+  headerLeft: { width: 58, alignItems: 'flex-start', justifyContent: 'center', height: 44 },
+  headerRight: { width: 58, alignItems: 'flex-end', justifyContent: 'center', height: 44 },
+  selectedPhoto: { borderColor: COLORS.primary, borderWidth: 2 },
+  photoActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  actionButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
   header: {
     height: 56,
     paddingHorizontal: 20,
@@ -624,7 +858,7 @@ const styles = StyleSheet.create({
   section: { gap: 12 },
   label: { fontFamily: 'Pretendard-Medium', fontSize: 14, lineHeight: 20.3, color: COLORS.text },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, rowGap: 10 },
-  photoRow: { gap: 8 },
+  photoRow: { gap: 8, alignItems: 'flex-start' },
   photoButton: {
     width: 72,
     height: 72,

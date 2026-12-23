@@ -51,6 +51,8 @@ export type ClothingDetailResponse = Omit<Card, 'thumbnailUrl'> & {
   laundryMethod?: 'DRY_CLEAN' | 'DISCUSS';
   unavailablePeriods?: { startDate: string; endDate: string }[];
   photos?: {
+    photoId: number;
+    description?: string | null;
     photoPart: 'FRONT' | 'BACK' | 'LABEL' | 'DETAIL' | 'DEFECT';
     sortOrder: number;
     imageUrl: string;
@@ -58,7 +60,7 @@ export type ClothingDetailResponse = Omit<Card, 'thumbnailUrl'> & {
   owner: { userId: number; nickname: string; profileImageUrl?: string | null };
 };
 
-type Availability = {
+export type Availability = {
   from: string;
   to: string;
   rentable: boolean;
@@ -254,10 +256,18 @@ export function useClothingCatalog(filters: string | null = '', region?: Region)
 export const getClothingDetailResponse = (id: string) =>
   apiGet<ClothingDetailResponse>('/api/v1/clothes/' + id);
 
+export function laundryText(by: 'OWNER' | 'BORROWER', method?: 'DRY_CLEAN' | 'DISCUSS') {
+  return (
+    (by === 'OWNER' ? '빌려준 사람' : '빌린 사람') +
+    ' · ' +
+    (method === 'DISCUSS' ? '협의' : '드라이클리닝')
+  );
+}
 export async function getClothingDetail(id: string): Promise<ClothItem> {
   const clothing = await getClothingDetailResponse(id);
   const card = toCard(clothing);
   const photos = [...(clothing.photos ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+  const regularPhotos = photos.filter((photo) => photo.photoPart !== 'DEFECT');
   const defectPhotos = photos.filter((photo) => photo.photoPart === 'DEFECT');
   const measurements: Record<string, number> = {};
   for (const [field, label] of Object.entries(measurementLabels)) {
@@ -276,20 +286,15 @@ export async function getClothingDetail(id: string): Promise<ClothItem> {
       ownerPhoto: clothing.owner.profileImageUrl ?? undefined,
       description: clothing.description,
       shippingFee: clothing.deliveryFee ?? undefined,
-      laundry:
-        clothing.laundryBy === 'OWNER'
-          ? '등록자 세탁'
-          : clothing.laundryMethod === 'DRY_CLEAN'
-            ? '대여자 드라이클리닝'
-            : '대여자 세탁 · 협의',
+      laundry: laundryText(clothing.laundryBy, clothing.laundryMethod),
       measurements,
       unavailablePeriods: clothing.unavailablePeriods ?? [],
-      photoUris: photos
-        .filter((photo) => photo.photoPart !== 'DEFECT')
-        .map((photo) => photo.imageUrl),
+      photoUris: regularPhotos.map((photo) => photo.imageUrl),
+      photoDescriptions: regularPhotos.map((photo) => photo.description ?? ''),
       defect: clothing.hasDefect
         ? {
             description: clothing.defectDescription ?? '',
+            photoDescriptions: defectPhotos.map((photo) => photo.description ?? ''),
             photoUris: defectPhotos.map((photo) => photo.imageUrl),
           }
         : undefined,

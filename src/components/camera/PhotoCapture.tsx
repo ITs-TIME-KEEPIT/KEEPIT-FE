@@ -11,6 +11,8 @@ import {
   PHOTO_STEP,
   PHOTO_GUIDES,
   hasRequiredPhotos,
+  nextPhotoPart,
+  canSelectPhoto,
   type PhotoPart,
   type CapturedPhotos,
 } from './photoPolicy';
@@ -21,11 +23,13 @@ type Props = {
   guide?: string;
   guideCaption?: string;
   onClose: () => void;
-  onPhotosChange?: (photos: CapturedPhotos) => void;
+  onPhotosChange?: (photos: CapturedPhotos, part: PhotoPart) => void;
+  extra?: { count: number; add?: () => void; defect: boolean };
   // 호출 화면에서 추가 조건이 필요할 때만 사용합니다. 필수 3장은 항상 검증합니다.
   canProceed?: boolean;
   onNext?: (photos: CapturedPhotos) => void;
   initialPhotos?: CapturedPhotos;
+  initialPart?: PhotoPart;
 };
 
 /** 등록·전달·수령·반납 화면에서 재사용하는 앱 내 촬영 UI.
@@ -41,13 +45,19 @@ export default function PhotoCapture({
   canProceed = true,
   onNext,
   initialPhotos = {},
+  initialPart,
+  extra,
 }: Props) {
   const camera = useRef<CameraView>(null);
   const busy = useRef(false);
   const alive = useRef(true);
   const focused = useIsFocused();
   const [permission, requestPermission, getPermission] = useCameraPermissions();
-  const [part, setPart] = useState<PhotoPart>('전면');
+  const [part, setPart] = useState<PhotoPart>(() =>
+    initialPart && canSelectPhoto(initialPart, initialPhotos)
+      ? initialPart
+      : nextPhotoPart(initialPhotos),
+  );
   const [photos, setPhotos] = useState<CapturedPhotos>(initialPhotos);
   const asked = useRef(false);
   const [ready, setReady] = useState(false);
@@ -110,8 +120,9 @@ export default function PhotoCapture({
       if (!photo?.uri || !alive.current) return;
       const next = { ...photos, [part]: photo.uri };
       setPhotos(next);
+      setPart(nextPhotoPart(next));
       setRetaking(null);
-      onPhotosChange?.(next);
+      onPhotosChange?.(next, part);
     } catch {
       if (alive.current) Alert.alert('촬영 실패', '카메라를 확인한 뒤 다시 촬영해주세요.');
     } finally {
@@ -164,7 +175,13 @@ export default function PhotoCapture({
           />
         ) : null}
         <View pointerEvents="none" style={styles.guideBorder}>
-          {!preview && <Text style={styles.guide}>{guide ?? PHOTO_GUIDES[part]}</Text>}
+          {!preview && (
+            <Text style={styles.guide}>
+              {extra?.defect && part === '디테일'
+                ? '하자가 잘 보이도록 가까이 찍어주세요'
+                : (guide ?? PHOTO_GUIDES[part])}
+            </Text>
+          )}
           {!preview && !!guideCaption && <Text style={styles.guideCaption}>{guideCaption}</Text>}
         </View>
         {!preview && (!permission?.granted || cameraError) && (
@@ -202,15 +219,22 @@ export default function PhotoCapture({
         {PHOTO_PARTS.map((value) => (
           <Pressable
             key={value}
-            disabled={capturing}
+            disabled={capturing || !canSelectPhoto(value, photos)}
             onPress={() => {
               setRetaking(null);
               setPart(value);
             }}
             accessibilityRole="button"
             accessibilityLabel={`${value}${photos[value] ? ', 촬영 완료' : ''}`}
-            accessibilityState={{ selected: part === value, disabled: capturing }}
-            style={[styles.chip, part === value && styles.selectedChip]}
+            accessibilityState={{
+              selected: part === value,
+              disabled: capturing || !canSelectPhoto(value, photos),
+            }}
+            style={[
+              styles.chip,
+              part === value && styles.selectedChip,
+              !canSelectPhoto(value, photos) && styles.locked,
+            ]}
           >
             <Text style={styles.chipText}>
               {photos[value] ? '✓ ' : ''}
@@ -219,6 +243,22 @@ export default function PhotoCapture({
           </Pressable>
         ))}
       </View>
+      {part === '디테일' && extra && preview && (
+        <Pressable
+          accessibilityRole="button"
+          disabled={capturing || !extra.add}
+          onPress={() => {
+            if (!extra.add) return;
+            extra.add();
+            setPhotos({ ...photos, 디테일: undefined });
+          }}
+          style={styles.addDetail}
+        >
+          <Text style={styles.chipText}>
+            {extra.add ? '+ 디테일 추가 촬영' : '사진 10장 촬영 완료'} ({extra.count}/10)
+          </Text>
+        </Pressable>
+      )}
       <Text style={styles.notice}>대충 찍으면 분쟁이 생겼을 때 불리할 수 있어요</Text>
       <View style={styles.controls}>
         <Pressable
@@ -228,7 +268,7 @@ export default function PhotoCapture({
           accessibilityState={{ disabled: !preview || capturing }}
           style={styles.slot}
         >
-          <Text style={styles.action}>재촬영</Text>
+          <Text style={[styles.action, (!preview || capturing) && styles.disabled]}>재촬영</Text>
         </Pressable>
         <Pressable
           onPress={() => {
@@ -330,7 +370,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
+  addDetail: {
+    alignSelf: 'center',
+    marginTop: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    backgroundColor: COLORS.glassWhite,
+  },
   parts: {
+    flexWrap: 'wrap',
     paddingTop: 10,
     flexDirection: 'row',
     justifyContent: 'center',
@@ -344,6 +393,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   selectedChip: { backgroundColor: COLORS.primary },
+  locked: { opacity: 0.45 },
   chipText: {
     fontFamily: 'Pretendard-Medium',
     fontSize: 13,
@@ -368,7 +418,7 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 16,
   },
-  slot: { width: 80, height: 44, justifyContent: 'center', alignItems: 'center' },
+  slot: { width: 80, flexShrink: 1, height: 44, justifyContent: 'center', alignItems: 'center' },
   action: { fontFamily: 'Pretendard-Bold', fontSize: 15, lineHeight: 21.75, color: COLORS.primary },
   disabled: { color: COLORS.textSub },
   shutter: {

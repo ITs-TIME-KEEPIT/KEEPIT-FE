@@ -1,5 +1,5 @@
 import { DEMO_CLOTH_ITEMS, DEMO_IDS, DEMO_USERS } from '../mocks/demoScenario';
-import { hasRequiredPhotos } from '../components/camera/photoPolicy';
+import { hasRequiredPhotos, MAX_DETAILS } from '../components/camera/photoPolicy';
 import { REGIONS } from '../constants/regions';
 import type { RegistrationDraft } from '../types/registration';
 
@@ -14,6 +14,7 @@ export function createRegistrationDraft(): RegistrationDraft {
   return {
     id: `local-cloth-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     photos: {},
+    detailPhotos: [],
     title: '',
     category: null,
     size: null,
@@ -62,6 +63,11 @@ const money = (value: string, allowZero = false) =>
   Number(value) <= 10000000;
 export function clothingInfoErrors(d: RegistrationDraft): string[] {
   const errors: string[] = [];
+  if (d.detailPhotos.length > MAX_DETAILS) errors.push('사진은 총 10장까지 등록할 수 있어요.');
+  if (d.detailPhotos.some((photo) => !photo.uri || photo.description.length > 100))
+    errors.push('사진과 설명을 확인해주세요. 설명은 100자까지 입력할 수 있어요.');
+  if (!d.hasDefect && d.detailPhotos.some((photo) => photo.kind === 'DEFECT'))
+    errors.push('하자 사진을 확인해주세요.');
   if (!hasRequiredPhotos(d.photos)) errors.push('전면·후면·라벨 사진을 촬영해주세요.');
   if (d.title.trim().length < 2 || d.title.trim().length > 30)
     errors.push('제목은 2~30자로 입력해주세요.');

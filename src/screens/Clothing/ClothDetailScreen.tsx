@@ -22,7 +22,7 @@ import PhotoViewer from '../../components/rental/PhotoViewer';
 import SquareImage from '../../components/common/SquareImage';
 import SizeDiagram from '../../components/clothing/SizeDiagram';
 import { COLORS as CLOTH_COLORS } from '../../constants/clothing';
-import { formatDate } from '../../utils/formatDate';
+import RentalInfoCard from '../../components/clothing/RentalInfoCard';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ClothDetail'>;
 const measurementLabels = {
@@ -33,19 +33,11 @@ const measurementLabels = {
   잡화: [],
 };
 
-function Row({
-  label,
-  value,
-  primary = false,
-}: {
-  label: string;
-  value: string;
-  primary?: boolean;
-}) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.row}>
-      <Text style={[styles.label, primary && styles.primary]}>{label}</Text>
-      <Text style={[styles.value, primary && styles.primary]}>{value}</Text>
+      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.value}>{value}</Text>
     </View>
   );
 }
@@ -167,85 +159,31 @@ export default function ClothDetailScreen({ navigation, route }: Props) {
                 .join(', ')}
             {detail?.postedLabel ? ` · ${detail.postedLabel}` : ''}
           </Text>
+          {!!detail?.photoDescriptions?.[page] && (
+            <Text style={styles.description}>{detail.photoDescriptions[page]}</Text>
+          )}
           {detail?.description && <Text style={styles.description}>{detail.description}</Text>}
-          <View style={styles.rental}>
-            <Text style={styles.sectionTitle}>대여 정보</Text>
-            <Row label="대여료" value={`${item.price.toLocaleString('ko-KR')}원`} primary />
-            {item.shippingAvailable && (
-              <Row
-                label="택배비"
-                value={
-                  detail?.shippingFee !== undefined
-                    ? `${detail.shippingFee.toLocaleString('ko-KR')}원 (편도 · 택배 선택 시)`
-                    : '-'
-                }
-              />
-            )}
-            <Row label="세탁" value={detail?.laundry ?? '-'} />
-            <Row
-              label="거래 방식"
-              value={`직거래 (${item.region})${item.shippingAvailable ? ' · 택배 가능' : ''}`}
-            />
-            {detail?.unavailablePeriods ? (
-              <Row
-                label="등록자 지정 대여 불가 기간"
-                value={
-                  detail.unavailablePeriods
-                    .map(({ startDate, endDate }) => startDate + ' ~ ' + endDate)
-                    .join(', ') || '없음'
-                }
-              />
-            ) : detail?.unavailablePeriod ? (
-              <Row
-                label="대여 불가능 기간"
-                value={`${formatDate(new Date(detail.unavailablePeriod.start))} ~ ${formatDate(new Date(detail.unavailablePeriod.end))}`}
-              />
-            ) : (
-              <Row
-                label={detail?.region ? '대여 불가능 기간' : '대여 가능 기간'}
-                value={detail?.region ? '없음' : (detail?.availablePeriod ?? '-')}
-              />
-            )}
-            {remoteId && remote.schedule && (
-              <>
-                <Row
-                  label="대여 상태"
-                  value={remote.schedule.rentable ? '신청 가능' : '대여 중지'}
-                />
-                {remote.schedule.rentable && (
-                  <>
-                    <Row
-                      label="일정 조회 범위"
-                      value={remote.schedule.from + ' ~ ' + remote.schedule.to}
-                    />
-                    <Row label="최대 대여 기간" value={remote.schedule.maxRentalDays + '일'} />
-                    <Row
-                      label="직거래 불가 날짜"
-                      value={
-                        remote.schedule.directUnavailableDates.map(({ date }) => date).join(', ') ||
-                        '없음'
-                      }
-                    />
-                    {remote.schedule.deliveryAvailable && (
-                      <Row
-                        label="택배 불가 날짜"
-                        value={
-                          remote.schedule.deliveryUnavailableDates
-                            .map(({ date }) => date)
-                            .join(', ') || '없음'
-                        }
-                      />
-                    )}
-                  </>
-                )}
-              </>
-            )}
-            {remoteId && remote.scheduleError && (
-              <Text accessibilityRole="button" onPress={remote.retry} style={styles.label}>
-                대여 일정을 불러오지 못했어요. 눌러서 다시 시도
-              </Text>
-            )}
-          </View>
+          <RentalInfoCard
+            price={item.price}
+            shipping={item.shippingAvailable}
+            fee={detail?.shippingFee}
+            laundry={detail?.laundry}
+            district={item.region}
+            schedule={remote.schedule}
+            period={
+              remoteId ? (remote.scheduleError ? '조회 실패' : '확인 중…') : detail?.availablePeriod
+            }
+          />
+          {remote.schedule?.rentable && (
+            <Text style={styles.label}>
+              한 번에 최대 {remote.schedule.maxRentalDays}일까지 대여할 수 있어요.
+            </Text>
+          )}
+          {remoteId && remote.scheduleError && (
+            <Text accessibilityRole="button" onPress={remote.retry} style={styles.label}>
+              대여 일정을 불러오지 못했어요. 눌러서 다시 시도
+            </Text>
+          )}
           {item.category !== '잡화' && (
             <View style={styles.sizeCard}>
               <Text style={styles.sectionTitle}>사이즈</Text>
@@ -288,7 +226,9 @@ export default function ClothDetailScreen({ navigation, route }: Props) {
                 >
                   {(defectPhotos?.length
                     ? defectPhotos
-                    : [undefined, undefined, undefined, undefined]
+                    : remoteId
+                      ? []
+                      : [undefined, undefined, undefined, undefined]
                   ).map((uri, index) => (
                     <Pressable
                       key={index}
@@ -303,6 +243,13 @@ export default function ClothDetailScreen({ navigation, route }: Props) {
                     </Pressable>
                   ))}
                 </ScrollView>
+                {detail.defect.photoDescriptions?.map((text, index) =>
+                  text ? (
+                    <Text key={index} style={styles.defectText}>
+                      하자 사진 {index + 1} · {text}
+                    </Text>
+                  ) : null,
+                )}
               </>
             )}
           </View>
@@ -395,7 +342,7 @@ const styles = StyleSheet.create({
     lineHeight: 21.75,
     color: COLORS.text,
   },
-  rental: { paddingHorizontal: 4, paddingVertical: 16, gap: 16 },
+
   sectionTitle: {
     fontFamily: 'Pretendard-SemiBold',
     fontSize: 15,
@@ -417,7 +364,7 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     flexShrink: 1,
   },
-  primary: { color: COLORS.primary },
+
   sizeCard: {
     borderWidth: 1,
     borderColor: COLORS.border,
