@@ -156,3 +156,8 @@ export const hoursLeft = (rental: Pick<Rental, 'createdAt'>, now = Date.now()) =
   Math.max(0, 48 - Math.floor((now - rental.createdAt) / (60 * 60 * 1000)));
 
 export const overlaps = (a: Rental, b: Rental) => a.start <= b.end && b.start <= a.end;
+
+export function setMemberId(id?: number) {
+  const currentUserId = id === undefined ? DEMO_USERS[DEMO_ACTIVE_ROLE].id : String(id);
+  if (state.currentUserId !== currentUserId) setState({ ...state, currentUserId });
+}

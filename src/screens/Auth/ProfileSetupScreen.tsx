@@ -18,6 +18,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image as ExpoImage } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { useMyProfile, profileFields, patchProfile, type MyProfile } from '../../api/members';
 import { registerProfile } from '../../api/auth';
 import { ApiError } from '../../api/client';
 
@@ -25,6 +26,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 
 import { COLORS } from '../../constants/colors';
+import { checkNickname, normalizeNickname } from '../../api/nickname';
+import { API_DEMO_MODE } from '../../constants/demoMode';
 import { DEMO_USERS } from '../../mocks/demoScenario';
 import { findDemoUser, updateProfile, useRentalState } from '../../state/rentalStore';
 
@@ -33,14 +36,32 @@ import CtaButton from '../../components/common/CtaButton';
 import SecondaryButton from '../../components/common/SecondaryButton';
 import CtaDisabledButton from '../../components/common/CtaDisabledButton';
 
+const photoOptions = { format: SaveFormat.JPEG, compress: 0.9 };
+
 type Props = NativeStackScreenProps<RootStackParamList, 'ProfileSetup'>;
 
 /* 가입 후 프로필 설정, 마이 > 프로필 수정 (route.params.edit) 공용 */
-export default function ProfileSetupScreen({ navigation, route }: Props) {
+export default function ProfileSetupScreen(props: Props) {
+  const { profile, error, retry } = useMyProfile(props.route.params?.edit === true);
+  if (props.route.params?.edit && !API_DEMO_MODE && !profile) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <Header type="back" title="프로필 수정" onPressLeft={() => props.navigation.goBack()} />
+        {error ? (
+          <CtaButton title="프로필 다시 불러오기" onPress={retry} />
+        ) : (
+          <Text>프로필을 불러오고 있어요.</Text>
+        )}
+      </SafeAreaView>
+    );
+  }
+  return <ProfileForm {...props} profile={profile} />;
+}
+function ProfileForm({ navigation, route, profile }: Props & { profile?: MyProfile }) {
   const { top } = useSafeAreaInsets();
   const isEdit = !!route.params?.edit;
   const { currentUserId } = useRentalState();
-  const me = isEdit ? findDemoUser(currentUserId) : undefined;
+  const me = profile ? profileFields(profile) : isEdit ? findDemoUser(currentUserId) : undefined;
   const [nickname, setNickname] = useState<string>(me?.name ?? '');
   const [photoUri, setPhotoUri] = useState(me?.photoUri);
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
@@ -49,48 +70,47 @@ export default function ProfileSetupScreen({ navigation, route }: Props) {
   const pickingPhoto = useRef(false);
   const [phone, setPhone] = useState(me?.phone ?? '');
   // 수정 화면에서 기존 닉네임은 이미 확인된 상태
-  const [nicknameCheck, setNicknameCheck] = useState<'available' | 'taken' | 'unchecked'>(
-    isEdit ? 'available' : 'unchecked',
-  );
+  const checkId = useRef(0);
+  const [nicknameCheck, setNicknameCheck] = useState<
+    'available' | 'taken' | 'checking' | 'failed' | 'unchecked'
+  >(isEdit ? 'available' : 'unchecked');
   const [showLengthError, setShowLengthError] = useState(false);
 
   // 닉네임 유효성 검사
-  const nicknameLength = Array.from(nickname.trim()).length;
-
-  const hasInvalidNicknameCharacters = /[^\p{L}\p{M}\p{N} ._·'’-]/u.test(nickname);
+  const normalized = normalizeNickname(nickname);
+  const nicknameLength = Array.from(normalized).length;
+  const hasInvalidNicknameCharacters = /[^가-힣a-zA-Z0-9]/.test(normalized);
   const isNicknameValid =
     !hasInvalidNicknameCharacters && nicknameLength >= 2 && nicknameLength <= 10;
   const nicknameError = hasInvalidNicknameCharacters
-    ? '닉네임에 사용할 수 없는 문자가 있어요.'
+    ? '한글, 영문, 숫자만 사용할 수 있어요.'
     : showLengthError
       ? '닉네임은 2~10자로 입력해주세요.'
-      : nicknameCheck === 'taken'
-        ? '이미 사용 중인 닉네임입니다.'
-        : undefined;
+      : nicknameCheck === 'failed'
+        ? '중복 확인에 실패했어요. 다시 시도해주세요.'
+        : nicknameCheck === 'taken'
+          ? '이미 사용 중인 닉네임입니다.'
+          : undefined;
   const nicknameMessage =
-    nicknameError ?? (nicknameCheck === 'available' ? '사용 가능한 아이디입니다.' : undefined);
+    nicknameError ?? (nicknameCheck === 'available' ? '사용 가능한 닉네임입니다.' : undefined);
 
   // 휴대폰 번호 유효성 검사
-  const isPhoneValid = /^010-\d{4}-\d{4}$/.test(phone);
+  const isPhoneValid = (isEdit && phone === me?.phone) || /^010-\d{4}-\d{4}$/.test(phone);
 
   // 시작하기 활성화 조건
   const changed =
-    !isEdit || nickname !== me?.name || phone !== me?.phone || photoUri !== me?.photoUri;
+    !isEdit || normalized !== me?.name || phone !== me?.phone || photoUri !== me?.photoUri;
   const canStart =
-    !saving &&
-    isNicknameValid &&
-    isPhoneValid &&
-    changed &&
-    (isEdit ? nicknameCheck === 'available' : nicknameCheck !== 'taken');
+    !saving && isNicknameValid && isPhoneValid && changed && nicknameCheck === 'available';
 
   // 닉네임 입력
   const handleNicknameChange = (text: string) => {
-    const limited = Array.from(text).slice(0, 10).join('');
+    checkId.current++;
 
-    setNickname(limited);
+    setNickname(text);
 
     // 닉네임 수정 시 기존 중복 확인 결과 초기화 (수정 화면에서 원래 닉네임으로 되돌리면 확인 불필요)
-    setNicknameCheck(isEdit && limited === me?.name ? 'available' : 'unchecked');
+    setNicknameCheck(isEdit && normalizeNickname(text) === me?.name ? 'available' : 'unchecked');
     setShowLengthError(false);
   };
 
@@ -136,32 +156,36 @@ export default function ProfileSetupScreen({ navigation, route }: Props) {
   };
 
   // 닉네임 중복 확인
-  const handleNicknameCheck = () => {
+  const handleNicknameCheck = async () => {
+    if (saving || nicknameCheck === 'checking' || nicknameCheck === 'available') return;
     if (!isNicknameValid) {
       setShowLengthError(!hasInvalidNicknameCharacters);
       return;
     }
 
-    // TODO: 백엔드 닉네임 중복 확인 API 연동
-    if (!__DEV__) {
-      Alert.alert('중복 확인', '닉네임 중복 확인 API 연동 전입니다.');
+    if (API_DEMO_MODE) {
+      const taken = Object.values(DEMO_USERS).some(
+        ({ id }) => id !== currentUserId && findDemoUser(id)?.name === normalized,
+      );
+      setNicknameCheck(taken ? 'taken' : 'available');
       return;
     }
-
-    const taken = Object.values(DEMO_USERS).some(
-      ({ id }) =>
-        id !== currentUserId && findDemoUser(id)?.name.toLowerCase() === nickname.toLowerCase(),
-    );
-    setNicknameCheck(taken ? 'taken' : 'available');
+    const request = ++checkId.current;
+    setNicknameCheck('checking');
+    try {
+      const available = await checkNickname(normalized);
+      if (request === checkId.current) setNicknameCheck(available ? 'available' : 'taken');
+    } catch {
+      if (request === checkId.current) setNicknameCheck('failed');
+    }
   };
 
   // 프로필 설정 완료
   const handleStart = async () => {
     if (!canStart || submitting.current || pickingPhoto.current) return;
 
-    // TODO: 서버에 프로필 수정 저장
-    if (isEdit) {
-      updateProfile(currentUserId, { name: nickname, phone, photoUri });
+    if (isEdit && API_DEMO_MODE) {
+      updateProfile(currentUserId, { name: normalized, phone, photoUri });
       navigation.goBack();
       return;
     }
@@ -169,13 +193,19 @@ export default function ProfileSetupScreen({ navigation, route }: Props) {
     submitting.current = true;
     setSaving(true);
     try {
+      if (isEdit && profile) {
+        const replacement =
+          photoUri && photoUri !== me?.photoUri
+            ? await (
+                await ImageManipulator.manipulate(photoUri).renderAsync()
+              ).saveAsync(photoOptions)
+            : undefined;
+        await patchProfile(profile, normalized, phone, replacement?.uri);
+        navigation.goBack();
+        return;
+      }
       const image = photoUri
-        ? await (
-            await ImageManipulator.manipulate(photoUri).renderAsync()
-          ).saveAsync({
-            format: SaveFormat.JPEG,
-            compress: 0.9,
-          })
+        ? await (await ImageManipulator.manipulate(photoUri).renderAsync()).saveAsync(photoOptions)
         : undefined;
       await registerProfile(nickname, phone, route.params?.consent, image?.uri);
       navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
@@ -188,13 +218,17 @@ export default function ProfileSetupScreen({ navigation, route }: Props) {
       } else if (error instanceof ApiError && error.code === 'AUTH_409_2') {
         setNicknameCheck('taken');
       } else if (
+        !isEdit &&
         error instanceof ApiError &&
         (error.status === 401 || error.code === 'AUTH_409_1')
       ) {
         Alert.alert('프로필 등록', '카카오 로그인을 다시 진행해주세요.');
         navigation.popTo('Onboarding');
       } else {
-        Alert.alert('프로필 등록', error instanceof Error ? error.message : '다시 시도해주세요.');
+        Alert.alert(
+          isEdit ? '프로필 수정' : '프로필 등록',
+          error instanceof Error ? error.message : '다시 시도해주세요.',
+        );
       }
     } finally {
       submitting.current = false;
@@ -281,13 +315,17 @@ export default function ProfileSetupScreen({ navigation, route }: Props) {
                 </View>
 
                 {/* 중복 확인 */}
-                {isEdit && (
-                  <SecondaryButton
-                    title="중복 확인"
-                    onPress={handleNicknameCheck}
-                    style={styles.duplicateButton}
-                  />
-                )}
+                <SecondaryButton
+                  title={
+                    nicknameCheck === 'checking'
+                      ? '확인 중…'
+                      : nicknameCheck === 'available'
+                        ? '확인 완료'
+                        : '중복 확인'
+                  }
+                  onPress={handleNicknameCheck}
+                  style={styles.duplicateButton}
+                />
               </View>
               {nicknameMessage && (
                 <Text

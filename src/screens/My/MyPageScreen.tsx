@@ -4,7 +4,8 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import type { MainTabScreenProps } from '../../navigation/RootNavigator';
 
-import { clearSession } from '../../api/auth';
+import { profileFields, useMyProfile } from '../../api/members';
+import { logout } from '../../api/auth';
 import { API_DEMO_MODE } from '../../constants/demoMode';
 import { DEMO_USERS } from '../../mocks/demoScenario';
 import { COLORS } from '../../constants/colors';
@@ -16,31 +17,44 @@ import Popup from '../../components/common/Popup';
 import { ACTIVE_STAGES } from '../../utils/myClothes';
 
 // 010-0000-0001 → 010-****-0001
-const maskPhone = (phone?: string) => phone?.replace(/-(\d{4})-/, '-****-') ?? '-';
+const maskPhone = (phone?: string) =>
+  phone ? (phone.startsWith('010-') ? phone.replace(/-(\d{4})-/, '-****-') : '****') : '-';
 
 /* 하단 탭 '마이' (Figma F. 마이페이지) */
 export default function MyPageScreen({ navigation }: MainTabScreenProps<'MyPage'>) {
   const { bottom } = useSafeAreaInsets();
   const { currentUserId, rentals } = useRentalState();
   const clothes = useClothingItems();
-  const me = findDemoUser(currentUserId);
+  const { profile, error, retry } = useMyProfile();
+  const me = API_DEMO_MODE
+    ? findDemoUser(currentUserId)
+    : profile
+      ? profileFields(profile)
+      : undefined;
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [businessOpen, setBusinessOpen] = useState(false);
 
   const mine = rentals.filter(
     (rental) => rental.ownerId === currentUserId || rental.borrowerId === currentUserId,
   );
-  const stats = [
-    {
-      label: '등록한 옷',
-      value: clothes.filter((cloth) => cloth.ownerId === currentUserId && !cloth.deleted).length,
-    },
-    {
-      label: '진행 중 거래',
-      value: mine.filter((rental) => ACTIVE_STAGES.includes(rental.stage)).length,
-    },
-    { label: '완료 거래', value: mine.filter((rental) => rental.stage === 'completed').length },
-  ];
+  const stats = !API_DEMO_MODE
+    ? [
+        { label: '등록한 옷', value: profile?.clothesCount ?? '-' },
+        { label: '진행 중 거래', value: profile?.inProgressRentalCount ?? '-' },
+        { label: '완료 거래', value: profile?.completedRentalCount ?? '-' },
+      ]
+    : [
+        {
+          label: '등록한 옷',
+          value: clothes.filter((cloth) => cloth.ownerId === currentUserId && !cloth.deleted)
+            .length,
+        },
+        {
+          label: '진행 중 거래',
+          value: mine.filter((rental) => ACTIVE_STAGES.includes(rental.stage)).length,
+        },
+        { label: '완료 거래', value: mine.filter((rental) => rental.stage === 'completed').length },
+      ];
 
   // TODO: 약관 전문이 정해지면 상세 화면 연결
   const showTerms = () => Alert.alert('약관 보기', '약관 내용을 준비 중이에요.');
@@ -77,6 +91,11 @@ export default function MyPageScreen({ navigation }: MainTabScreenProps<'MyPage'
       </View>
 
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: 110 + bottom }]}>
+        {error && (
+          <Pressable onPress={retry}>
+            <Text style={styles.sub}>프로필 불러오기 실패 · 다시 시도</Text>
+          </Pressable>
+        )}
         <Pressable
           onPress={() => navigation.navigate('ProfileSetup', { edit: true })}
           accessibilityRole="button"
@@ -201,7 +220,7 @@ export default function MyPageScreen({ navigation }: MainTabScreenProps<'MyPage'
         onPressPrimary={async () => {
           setLogoutOpen(false);
           try {
-            await clearSession();
+            await logout();
             navigation.getParent()?.reset({ index: 0, routes: [{ name: 'Onboarding' }] });
           } catch {
             Alert.alert('로그아웃', '로그인 정보를 지우지 못했어요. 다시 시도해주세요.');
