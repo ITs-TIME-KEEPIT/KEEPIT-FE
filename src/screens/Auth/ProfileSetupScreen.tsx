@@ -177,10 +177,15 @@ export default function ProfileSetupScreen({ navigation, route }: Props) {
             compress: 0.9,
           })
         : undefined;
-      await registerProfile(nickname, phone, image?.uri);
+      await registerProfile(nickname, phone, route.params?.consent, image?.uri);
       navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'AUTH_409_2') {
+      if (error instanceof ApiError && error.code === 'AUTH_400_5') {
+        Alert.alert('약관 동의', '필수 약관을 다시 확인해주세요.');
+        navigation.popTo('TermsAgreement');
+      } else if (error instanceof ApiError && error.code === 'GLOBAL_400_3') {
+        Alert.alert('프로필 등록', '닉네임과 휴대폰 번호를 확인해주세요.');
+      } else if (error instanceof ApiError && error.code === 'AUTH_409_2') {
         setNicknameCheck('taken');
       } else if (
         error instanceof ApiError &&

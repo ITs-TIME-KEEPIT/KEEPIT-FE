@@ -26,6 +26,8 @@ export default function TermsAgreementScreen({
 }: NativeStackScreenProps<RootStackParamList, 'TermsAgreement'>) {
   const [agreed, setAgreed] = useState(TERMS.map(() => false));
   const allAgreed = agreed.every(Boolean);
+  // 연령과 휴대폰 번호 제공 동의도 화면에서 필수로 확인합니다.
+  const [, termsAgreed, privacyAgreed] = agreed;
 
   const toggleAll = () => setAgreed(TERMS.map(() => !allAgreed));
   const toggle = (index: number) =>
@@ -80,9 +82,13 @@ export default function TermsAgreementScreen({
       </ScrollView>
 
       <View style={styles.bottomCta}>
-        {/* TODO: 프로필 등록 API에 동의 여부(termsAgreed, privacyAgreed) 전달 */}
         {allAgreed ? (
-          <CtaButton title="다음" onPress={() => navigation.navigate('ProfileSetup')} />
+          <CtaButton
+            title="다음"
+            onPress={() =>
+              navigation.navigate('ProfileSetup', { consent: { termsAgreed, privacyAgreed } })
+            }
+          />
         ) : (
           <CtaDisabledButton title="다음" />
         )}

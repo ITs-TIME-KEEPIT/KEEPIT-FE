@@ -1,3 +1,4 @@
+import type { SignupConsent } from '../api/auth';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -49,7 +50,7 @@ export type RootStackParamList = {
   Splash: undefined;
   Onboarding: undefined;
   TermsAgreement: undefined;
-  ProfileSetup: { edit?: boolean } | undefined; // edit: 마이 > 프로필 수정
+  ProfileSetup: { edit: true; consent?: never } | { edit?: false; consent: SignupConsent }; // edit: 마이 > 프로필 수정
   Search: undefined;
   UserProfile: { userId: string };
   Notifications: undefined;
