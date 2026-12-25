@@ -286,14 +286,16 @@ function ServerTradeDetail({ navigation, route }: Props) {
   const reject = (text: string) => {
     setRejectOpen(false);
     const index = REJECT_REASONS.indexOf(text as (typeof REJECT_REASONS)[number]);
-    run(() =>
-      rejectRentalRequest(
+    run(async () => {
+      await rejectRentalRequest(
         rentalId,
         index >= 0 && index < REJECT_CODES.length
           ? { reason: REJECT_CODES[index] }
           : { reason: 'ETC', reasonDetail: text },
-      ),
-    );
+      );
+      // Figma: 거절하면 받은 신청 목록으로 이동 (목록에 있던 옷 필터는 유지)
+      navigation.popTo('ReceivedRequests', undefined, { merge: true });
+    });
   };
 
   const primary = !myTurn

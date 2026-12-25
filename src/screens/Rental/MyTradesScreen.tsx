@@ -14,6 +14,8 @@ import { getMyRentals } from '../../api/rental';
 import type { MyRentalResponse } from '../../types/rental';
 
 import Badge from '../../components/common/Badge';
+import Keepee from '../../components/common/Keepee';
+import SecondaryButton from '../../components/common/SecondaryButton';
 import SquareImage from '../../components/common/SquareImage';
 
 const TABS = ['빌린 옷', '빌려준 옷'] as const;
@@ -130,7 +132,24 @@ export default function MyTradesScreen({ navigation, route }: MainTabScreenProps
         keyExtractor={(card) => card.key}
         contentContainerStyle={{ paddingBottom: 110 + bottom }}
         ListEmptyComponent={
-          server.loading ? undefined : <Text style={styles.empty}>아직 {tab} 거래가 없어요</Text>
+          server.loading || server.error ? undefined : (
+            <View style={styles.emptyBox}>
+              <Keepee motion="idle" style={styles.character} />
+              <Text style={styles.emptyTitle}>아직 {tab}이 없어요</Text>
+              <Text style={styles.emptySub}>
+                {lending
+                  ? '입지 않는 옷을 올리고 첫 거래를 시작해 보세요'
+                  : '마음에 드는 옷을 찾아 첫 대여를 시작해 보세요'}
+              </Text>
+              <SecondaryButton
+                title={lending ? '옷 올리기' : '옷 둘러보기'}
+                onPress={() =>
+                  lending ? navigation.navigate('ClothRegister') : navigation.navigate('Home')
+                }
+                style={styles.emptyButton}
+              />
+            </View>
+          )
         }
         renderItem={({ item: card }) => (
           <Pressable onPress={card.onPress} accessibilityRole="button" style={styles.card}>
@@ -216,6 +235,41 @@ const styles = StyleSheet.create({
     lineHeight: 20.3,
     color: COLORS.textSub,
     includeFontPadding: false,
+  },
+
+  // 홈 결과 없음과 같은 배치
+  emptyBox: {
+    alignItems: 'center',
+    gap: 8,
+    paddingTop: 144,
+    paddingHorizontal: 20,
+  },
+
+  character: {
+    width: 90,
+    height: 98,
+    marginBottom: 12,
+  },
+
+  emptyTitle: {
+    fontFamily: 'Pretendard-SemiBold',
+    fontSize: 16,
+    lineHeight: 23.2,
+    color: COLORS.text,
+    includeFontPadding: false,
+  },
+
+  emptySub: {
+    fontFamily: 'Pretendard-Medium',
+    fontSize: 14,
+    lineHeight: 20.3,
+    color: COLORS.textSub,
+    includeFontPadding: false,
+  },
+
+  emptyButton: {
+    alignSelf: 'center',
+    marginTop: 9,
   },
 
   card: {
