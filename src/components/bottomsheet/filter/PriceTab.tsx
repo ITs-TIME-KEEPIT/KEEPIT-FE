@@ -22,10 +22,11 @@ const onlyDigits = (text: string) => text.replace(/\D/g, '');
 
 interface PriceTabProps {
   price: Price;
+  bounds?: { min: number; max: number }; // 등록된 옷의 최저가·최고가 (입력칸 기본 표시)
   onChange: (price: Price) => void;
 }
 
-export default function PriceTab({ price, onChange }: PriceTabProps) {
+export default function PriceTab({ price, bounds, onChange }: PriceTabProps) {
   const { min, max } = price;
 
   // 입력이 끝났을 때 최소가 최대보다 크면 두 값을 바꿈
@@ -39,7 +40,7 @@ export default function PriceTab({ price, onChange }: PriceTabProps) {
         <View style={styles.input}>
           <TextInputField
             label="최소"
-            placeholder="0"
+            placeholder={bounds ? `${formatNumber(bounds.min)}원` : '0'}
             value={min === 0 ? '' : formatNumber(min)}
             onChangeText={(text) => onChange({ min: Number(onlyDigits(text)), max })}
             onBlur={swapIfReversed}
@@ -50,7 +51,7 @@ export default function PriceTab({ price, onChange }: PriceTabProps) {
         <View style={styles.input}>
           <TextInputField
             label="최대"
-            placeholder="상한 없음"
+            placeholder={bounds ? `${formatNumber(bounds.max)}원` : '상한 없음'}
             value={max === null ? '' : formatNumber(max)}
             onChangeText={(text) => {
               const digits = onlyDigits(text);

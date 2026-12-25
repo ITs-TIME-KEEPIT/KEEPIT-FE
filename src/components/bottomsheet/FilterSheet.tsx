@@ -1,4 +1,5 @@
 import { useClothingCount, type FilterContext } from '../../api/clothingFilters';
+import { useClothingCatalog } from '../../api/clothing';
 import React, { useState } from 'react';
 import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
 
@@ -53,6 +54,13 @@ export default function FilterSheet({
 
   const serverCount = useClothingCount(context, draft, visible);
   const count = serverCount ?? countFor(draft);
+
+  // 최소·최대 기본값은 등록된 옷 전체의 최저가·최고가
+  const { items } = useClothingCatalog(visible ? '' : null);
+  const prices = items.map((item) => item.price);
+  const priceBounds = prices.length
+    ? { min: Math.min(...prices), max: Math.max(...prices) }
+    : undefined;
 
   // 가격 조건 표시 방법은 디자인 확인 전이라 생략
   const tabLabel = (t: Tab) => {
@@ -123,7 +131,11 @@ export default function FilterSheet({
         </View>
 
         {tab === '가격' && (
-          <PriceTab price={draft.price} onChange={(price) => setDraft((d) => ({ ...d, price }))} />
+          <PriceTab
+            price={draft.price}
+            bounds={priceBounds}
+            onChange={(price) => setDraft((d) => ({ ...d, price }))}
+          />
         )}
         {tab === '사이즈' && (
           <SizeTab sizes={draft.sizes} onChange={(sizes) => setDraft((d) => ({ ...d, sizes }))} />
