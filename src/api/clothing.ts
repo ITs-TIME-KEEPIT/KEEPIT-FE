@@ -2,8 +2,6 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { API_DEMO_MODE } from '../constants/demoMode';
 import { getRentalState } from '../state/rentalStore';
 import { apiDelete, apiGet, apiPatch } from './client';
-import { MOCK_CLOTH_ITEMS } from '../mocks/clothItems';
-import { useClothingItems } from '../state/clothingStore';
 import type { ClothItem } from '../types/clothing';
 import type { Region, Sido } from '../constants/regions';
 import type { ColorKey, Size } from '../constants/clothing';
@@ -195,10 +193,7 @@ export function refreshCatalog() {
   catalogListeners.forEach((listener) => listener());
 }
 
-const mockIds = new Set(MOCK_CLOTH_ITEMS.map((item) => item.id));
-
 export function useClothingCatalog(filters: string | null = '', region?: Region) {
-  const local = useClothingItems();
   const [result, setResult] = useState<{ key: string; catalog?: ClothItem[]; error?: boolean }>();
   const [attempt, setAttempt] = useState(0);
   const version = useSyncExternalStore(
@@ -235,15 +230,8 @@ export function useClothingCatalog(filters: string | null = '', region?: Region)
     };
   }, [key, filters, region]);
 
-  const items = API_DEMO_MODE
-    ? (catalog ?? [])
-    : catalog
-      ? [...local.filter((item) => !mockIds.has(item.id)), ...catalog]
-      : current?.error
-        ? local
-        : [];
   return {
-    items,
+    items: catalog ?? [],
     catalog,
     catalogError: current?.error,
     loading: filters !== null && !current,

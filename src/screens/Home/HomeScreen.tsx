@@ -116,7 +116,7 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
             />
           )}
           ListEmptyComponent={
-            loading || filterData.loading || filterData.error ? undefined : (
+            loading || catalogError || filterData.loading || filterData.error ? undefined : (
               <View style={styles.empty}>
                 <Keepee motion="error" style={styles.character} />
                 <Text style={styles.emptyTitle}>조건에 맞는 옷이 없어요</Text>
@@ -133,7 +133,7 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
           }
         />
 
-        {(catalog || clothes.length > 0) && (
+        {(catalog || catalogError) && (
           <Animated.View
             style={[
               styles.fab,
@@ -178,7 +178,7 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
         value={appliedFilter}
         context={context}
         countFor={(filter) =>
-          catalog || loading
+          catalog || catalogError || loading
             ? undefined
             : (dateRange || filter.colors.length > 0) && (filterData.loading || filterData.error)
               ? undefined

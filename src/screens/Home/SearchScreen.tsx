@@ -201,7 +201,7 @@ export default function SearchScreen({
               />
             )}
             ListEmptyComponent={
-              loading || filterData.loading || filterData.error ? undefined : (
+              loading || catalogError || filterData.loading || filterData.error ? undefined : (
                 <View style={styles.empty}>
                   <Keepee motion="error" style={styles.character} />
                   <Text style={styles.emptyTitle}>{`'${query}'에 맞는 옷이 없어요`}</Text>
@@ -241,7 +241,7 @@ export default function SearchScreen({
         value={appliedFilter}
         context={context}
         countFor={(filter) =>
-          catalog || loading
+          catalog || catalogError || loading
             ? undefined
             : (dateRange || filter.colors.length > 0) && (filterData.loading || filterData.error)
               ? undefined
