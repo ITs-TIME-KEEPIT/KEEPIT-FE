@@ -155,12 +155,13 @@ async function unwrapResponse<T>(res: Response, sensitive = false): Promise<T> {
     console.log('[API STATUS]', res.status);
     // 응답에는 개인정보와 토큰이 포함될 수 있어 본문은 기록하지 않습니다.
   }
-  if (res.status === 401 || res.status === 403) {
-    throw new ApiError('서버에서 인증 또는 권한을 확인할 수 없어요.', res.status);
-  }
   const body = (await res.json().catch(() => null)) as ApiResponse<T> | null;
   if (!res.ok || !body?.success) {
-    throw new ApiError(body?.message ?? '요청에 실패했습니다.', res.status, body?.code);
+    const fallback =
+      res.status === 401 || res.status === 403
+        ? '서버에서 인증 또는 권한을 확인할 수 없어요.'
+        : '요청에 실패했습니다.';
+    throw new ApiError(body?.message ?? fallback, res.status, body?.code);
   }
   return body.data;
 }
