@@ -12,6 +12,14 @@ export type RentalQuote = {
   returnDeliveryPaidByBorrower: boolean;
   laundryBy: 'BORROWER' | 'OWNER';
   laundryMethod: 'DRY_CLEAN' | 'DISCUSS';
+  // 택배 거래가 연휴에 걸칠 때만 내려옵니다
+  holidayDeliveryNotice?: {
+    name: string;
+    startDate: string;
+    endDate: string;
+    deliveryCutoffDate: string | null; // 택배사 공지 전이면 null
+    expectedArrivalDate: string;
+  } | null;
 };
 
 function selectionPayload({ start, end, method }: RentalSelection) {

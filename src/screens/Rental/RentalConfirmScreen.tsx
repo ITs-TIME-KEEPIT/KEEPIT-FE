@@ -12,6 +12,7 @@ import { createRental } from '../../state/rentalStore';
 import { serverClothesId, useServerClothing } from '../../api/clothing';
 import { getRentalQuote, requestServerRental, type RentalQuote } from '../../api/rentalRequest';
 import { formatDate } from '../../utils/formatDate';
+import { parseDay } from '../../utils/tradeStage';
 
 import Header from '../../components/common/Header';
 import CheckInputField from '../../components/common/CheckInputField';
@@ -20,6 +21,7 @@ import CtaButton from '../../components/common/CtaButton';
 import CtaDisabledButton from '../../components/common/CtaDisabledButton';
 import ItemSummary from '../../components/rental/ItemSummary';
 import InfoRow from '../../components/rental/InfoRow';
+import HolidayShippingPopup from '../../components/rental/HolidayShippingPopup';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'RentalConfirm'>;
 
@@ -31,6 +33,7 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
   const cloth = serverId ? remote.item : local;
   const [quote, setQuote] = useState<RentalQuote>();
   const [quoteError, setQuoteError] = useState('');
+  const [holidayConfirmed, setHolidayConfirmed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
@@ -82,6 +85,7 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
   }
 
   const isDirect = method === '직거래';
+  const holiday = quote?.holidayDeliveryNotice;
   const shippingFee = quote
     ? (quote.deliveryFee ?? undefined)
     : isDirect
@@ -235,6 +239,27 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
           <CtaDisabledButton title={pending ? '신청 중…' : '신청하기'} />
         )}
       </View>
+
+      {holiday && (
+        <HolidayShippingPopup
+          visible={!holidayConfirmed}
+          holiday={{
+            name: holiday.name,
+            start: new Date(parseDay(holiday.startDate)),
+            end: new Date(parseDay(holiday.endDate)),
+            shippingDeadline: holiday.deliveryCutoffDate
+              ? new Date(parseDay(holiday.deliveryCutoffDate))
+              : null,
+          }}
+          arrivalDate={new Date(parseDay(holiday.expectedArrivalDate))}
+          onConfirm={() => setHolidayConfirmed(true)}
+          onSwitchToDirect={() => {
+            // 직거래 비용을 새로 받을 때까지 신청을 막습니다
+            setQuote(undefined);
+            navigation.setParams({ method: '직거래' });
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

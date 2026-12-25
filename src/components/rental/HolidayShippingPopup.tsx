@@ -8,7 +8,7 @@ import Popup from '../common/Popup';
 
 interface HolidayShippingPopupProps {
   visible: boolean;
-  holiday: { name: string; start: Date; end: Date; shippingDeadline: Date };
+  holiday: { name: string; start: Date; end: Date; shippingDeadline: Date | null };
   arrivalDate: Date; // 예상 도착일 (받는 날)
   onConfirm: () => void; // 택배 유지
   onSwitchToDirect: () => void; // 직거래로 변경
@@ -24,7 +24,13 @@ export default function HolidayShippingPopup({
 }: HolidayShippingPopupProps) {
   const rows = [
     { label: '연휴', value: `${formatDate(holiday.start)} ~ ${formatDate(holiday.end)}` },
-    { label: '택배 접수 마감', value: `${formatDate(holiday.shippingDeadline)}까지`, alert: true },
+    {
+      label: '택배 접수 마감',
+      value: holiday.shippingDeadline
+        ? `${formatDate(holiday.shippingDeadline)}까지`
+        : '택배사 공지 전이에요',
+      alert: true,
+    },
     { label: '예상도착일', value: formatDate(arrivalDate) },
   ];
 
