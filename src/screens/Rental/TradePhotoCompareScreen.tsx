@@ -73,7 +73,9 @@ export default function TradePhotoCompareScreen({ navigation, route }: Props) {
     const stages = server.data.stages.map((stage, index) => ({
       title: STAGE_TITLES[index],
       by: stage.takenBy === 'OWNER' ? '등록자' : '대여자',
-      uri: stage.photos.find((photo) => photo.photoPart === photoParts[part])?.imageUrl,
+      uris: stage.photos
+        .filter((photo) => photo.photoPart === photoParts[part])
+        .map((photo) => photo.imageUrl),
       at: stage.takenAt ?? undefined,
     }));
     return (
@@ -87,11 +89,7 @@ export default function TradePhotoCompareScreen({ navigation, route }: Props) {
           onView={setViewing}
         />
         {viewing !== null && (
-          <PhotoViewer
-            uris={stages.map((stage) => stage.uri)}
-            startIndex={viewing}
-            onClose={() => setViewing(null)}
-          />
+          <StageViewer stages={stages} index={viewing} onClose={() => setViewing(null)} />
         )}
       </SafeAreaView>
     );
@@ -109,18 +107,36 @@ export default function TradePhotoCompareScreen({ navigation, route }: Props) {
   const handoff = records[photoRecordKey(rental.id, 'handoff')];
   const receipt = records[photoRecordKey(rental.id, 'receipt')];
   const returned = records[photoRecordKey(rental.id, 'return')];
-  const registered = cloth.detail?.photos?.find((photo) => photo.part === part)?.uri;
+  const registered = (cloth.detail?.photos ?? []).flatMap((photo) =>
+    photo.part === part && photo.uri ? [photo.uri] : [],
+  );
+  const taken = (uri?: string) => (uri ? [uri] : []);
 
   const stages = [
     {
       title: '1단계 · 등록 시',
       by: '등록자',
-      uri: registered ?? (part === '전면' ? cloth.imageUrl : undefined),
+      uris: registered.length ? registered : part === '전면' ? taken(cloth.imageUrl) : [],
       at: cloth.detail?.registeredAt,
     },
-    { title: '2단계 · 전달 직전', by: '등록자', uri: handoff?.photos[part], at: handoff?.savedAt },
-    { title: '3단계 · 수령', by: '대여자', uri: receipt?.photos[part], at: receipt?.savedAt },
-    { title: '4단계 · 반납', by: '대여자', uri: returned?.photos[part], at: returned?.savedAt },
+    {
+      title: '2단계 · 전달 직전',
+      by: '등록자',
+      uris: taken(handoff?.photos[part]),
+      at: handoff?.savedAt,
+    },
+    {
+      title: '3단계 · 수령',
+      by: '대여자',
+      uris: taken(receipt?.photos[part]),
+      at: receipt?.savedAt,
+    },
+    {
+      title: '4단계 · 반납',
+      by: '대여자',
+      uris: taken(returned?.photos[part]),
+      at: returned?.savedAt,
+    },
   ];
 
   return (
@@ -154,17 +170,31 @@ export default function TradePhotoCompareScreen({ navigation, route }: Props) {
       </View>
 
       {viewing !== null && (
-        <PhotoViewer
-          uris={stages.map((stage) => stage.uri)}
-          startIndex={viewing}
-          onClose={() => setViewing(null)}
-        />
+        <StageViewer stages={stages} index={viewing} onClose={() => setViewing(null)} />
       )}
     </SafeAreaView>
   );
 }
 
-type Stage = { title: string; by: string; uri?: string; at?: number | string };
+type Stage = { title: string; by: string; uris: string[]; at?: number | string };
+
+// 한 단계에 사진이 여러 장이면 그 단계 사진만, 아니면 1~4단계를 넘겨 봅니다
+function StageViewer({
+  stages,
+  index,
+  onClose,
+}: {
+  stages: Stage[];
+  index: number;
+  onClose: () => void;
+}) {
+  const { uris } = stages[index];
+  return uris.length > 1 ? (
+    <PhotoViewer uris={uris} startIndex={0} onClose={onClose} />
+  ) : (
+    <PhotoViewer uris={stages.map((stage) => stage.uris[0])} startIndex={index} onClose={onClose} />
+  );
+}
 
 function CompareGrid({
   stages,
@@ -196,7 +226,7 @@ function CompareGrid({
           <View key={stage.title} style={[styles.cell, { width: tileSize }]}>
             <Pressable
               onPress={() => setViewing(index)}
-              disabled={!stage.uri}
+              disabled={!stage.uris.length}
               accessibilityRole="button"
               accessibilityLabel={`${stage.title} 사진 크게 보기`}
             >
@@ -210,12 +240,17 @@ function CompareGrid({
                     contentFit="contain"
                   />
                 }
-                source={stage.uri ? { uri: stage.uri } : undefined}
+                source={stage.uris.length ? { uri: stage.uris[0] } : undefined}
               />
+              {stage.uris.length > 1 && (
+                <View style={styles.more}>
+                  <Text style={styles.moreText}>+{stage.uris.length - 1}</Text>
+                </View>
+              )}
             </Pressable>
             <Text style={styles.stageTitle}>{stage.title}</Text>
             <Text style={styles.stageMeta}>
-              {stage.uri
+              {stage.uris.length
                 ? `${stage.by} 촬영${stage.at ? ` · ${formatDateTime(new Date(stage.at))}` : ''}`
                 : `${part} 사진 없음`}
             </Text>
@@ -261,6 +296,22 @@ const styles = StyleSheet.create({
 
   cell: {
     gap: 4,
+  },
+
+  more: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 16,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+  },
+
+  moreText: {
+    fontFamily: 'Pretendard-Medium',
+    fontSize: 15,
+    lineHeight: 21.75,
+    color: COLORS.white,
+    includeFontPadding: false,
   },
 
   missingPhotoIcon: {
