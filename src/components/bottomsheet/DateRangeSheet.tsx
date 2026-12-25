@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 
+import { MAX_RENTAL_DAYS } from '../../constants/clothing';
 import { COLORS } from '../../constants/colors';
 import type { DateRange } from '../../types/filter';
 import { formatDate } from '../../utils/formatDate';
@@ -50,7 +51,7 @@ export default function DateRangeSheet({ visible, value, onApply, onClose }: Dat
         <DateRangeCalendar
           start={start}
           end={end}
-          maxDays={92}
+          maxDays={MAX_RENTAL_DAYS}
           onChange={(s, e) => {
             setStart(s);
             setEnd(e);

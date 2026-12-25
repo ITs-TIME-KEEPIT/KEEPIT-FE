@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 
+import { MAX_RENTAL_DAYS } from '../../constants/clothing';
 import { COLORS } from '../../constants/colors';
 import type { TradeMethod } from '../../types/rental';
 import { MOCK_HOLIDAY } from '../../mocks/rental';
@@ -25,7 +26,6 @@ import Popup from '../../components/common/Popup';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'RentalRequest'>;
 
-const MAX_RENTAL_DAYS = 7;
 const SHIPPING_BUFFER_DAYS = 2; // 택배는 받는 날 앞뒤로 배송 기간
 const HOLIDAY_NOTICE_DAYS = 14; // 연휴 시작 14일 전부터 안내
 
