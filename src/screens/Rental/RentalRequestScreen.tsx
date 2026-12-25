@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, Text, Image, ScrollView, StyleSheet } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -49,6 +50,7 @@ export default function RentalRequestScreen({ navigation, route }: Props) {
   const remote = useServerClothing(serverId);
   const cloth = serverId ? remote.item : local;
   const { rentals } = useRentalState();
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [start, setStart] = useState<Date | null>(null);
   const [end, setEnd] = useState<Date | null>(null);
   const [method, setMethod] = useState<TradeMethod | null>(serverId ? '직거래' : null);
@@ -142,6 +144,7 @@ export default function RentalRequestScreen({ navigation, route }: Props) {
       <Header type="back" title="대여 신청" onPressLeft={() => navigation.goBack()} />
 
       <ScrollView
+        ref={scrollRef}
         style={styles.scrollView}
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
@@ -182,6 +185,8 @@ export default function RentalRequestScreen({ navigation, route }: Props) {
             onChange={(s, e) => {
               setStart(s);
               setEnd(e);
+              // Figma: 돌려주는 날까지 고르면 수령 방법이 보이도록 아래로 내려감
+              if (e) scrollRef.current?.scrollToEnd();
             }}
             isReserved={isReserved}
             maxDays={maxDays}

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, View, Text, ScrollView, StyleSheet } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -37,6 +38,7 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   useEffect(() => {
     if (!serverId) return;
@@ -67,7 +69,11 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
   const allAgreed = agreed.every(Boolean);
 
   // 전체 동의는 하위 항목에서 계산 -> 하위 3개가 모두 체크되면 자동 체크, 하나라도 풀리면 자동 해제
-  const toggleAll = () => setAgreed(rules.map(() => !allAgreed));
+  const toggleAll = () => {
+    setAgreed(rules.map(() => !allAgreed));
+    // Figma: 전체 동의를 누르면 신청하기 버튼 쪽으로 내려감
+    if (!allAgreed) scrollRef.current?.scrollToEnd();
+  };
   const toggle = (index: number) => setAgreed((prev) => prev.map((v, i) => (i === index ? !v : v)));
 
   if (!cloth || cloth.hidden || cloth.deleted) {
@@ -131,6 +137,7 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
       <Header type="back" title="신청 확인" onPressLeft={() => navigation.goBack()} />
 
       <ScrollView
+        ref={scrollRef}
         style={styles.scrollView}
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
