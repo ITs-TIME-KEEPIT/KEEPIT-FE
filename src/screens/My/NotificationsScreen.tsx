@@ -14,6 +14,8 @@ const saveNotifications = (next: typeof MOCK_NOTIFICATIONS) => {
   savedNotifications = next;
 };
 
+export const hasUnreadNotifications = () => savedNotifications.some((item) => !item.read);
+
 /* 알림함 (Figma D. 알림함). 안 읽은 알림은 파란 배경 */
 export default function NotificationsScreen({
   navigation,

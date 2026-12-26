@@ -71,30 +71,33 @@ export default function RentalInfoCard({
   return (
     <View style={styles.card}>
       <Text style={styles.title}>대여 정보</Text>
-      {rows.map(([label, value]) => (
+      {/* Figma: 첫 줄인 대여료만 강조 */}
+      {rows.map(([label, value], index) => (
         <View key={label} style={styles.row}>
-          <Text style={styles.label}>{label}</Text>
-          <Text style={styles.value}>{value}</Text>
+          <Text style={[styles.label, index === 0 && styles.primary]}>{label}</Text>
+          <Text style={[styles.value, index === 0 && styles.primaryValue]}>{value}</Text>
         </View>
       ))}
     </View>
   );
 }
 const styles = StyleSheet.create({
-  card: { padding: 16, borderRadius: 10, backgroundColor: '#F9FAFB', gap: 10 },
+  card: { paddingVertical: 16, paddingHorizontal: 4, gap: 16 },
   title: {
     fontFamily: 'Pretendard-SemiBold',
     fontSize: 15,
-    lineHeight: 22,
+    lineHeight: 21.75,
     color: COLORS.text,
-    marginBottom: 2,
+    marginBottom: 4,
   },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
-  label: { fontFamily: 'Pretendard-Regular', fontSize: 14, lineHeight: 20, color: COLORS.textSub },
+  label: { fontFamily: 'Pretendard-Medium', fontSize: 14, lineHeight: 20.3, color: COLORS.textSub },
+  primary: { color: COLORS.primary },
+  primaryValue: { fontFamily: 'Pretendard-SemiBold', color: COLORS.primary },
   value: {
     fontFamily: 'Pretendard-Medium',
     fontSize: 14,
-    lineHeight: 20,
+    lineHeight: 20.3,
     color: COLORS.text,
     textAlign: 'right',
     flexShrink: 1,

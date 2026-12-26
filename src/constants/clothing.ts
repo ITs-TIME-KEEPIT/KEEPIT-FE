@@ -10,6 +10,9 @@ export type Category = (typeof CATEGORIES)[number];
 export const SIZES = ['XS', 'S', 'M', 'L', 'XL', 'FREE'] as const;
 export type Size = (typeof SIZES)[number];
 
+// 서버 제한: 받는 날과 돌려주는 날을 포함한 최대 대여 일수
+export const MAX_RENTAL_DAYS = 7;
+
 export const COLORS = [
   { key: 'black', label: '블랙', hex: '#222222' },
   { key: 'white', label: '화이트', hex: '#FFFFFF' },

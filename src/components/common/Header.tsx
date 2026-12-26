@@ -7,6 +7,7 @@ interface HeaderProps {
   type?: 'home' | 'back' | 'close';
   title?: string;
   location?: string;
+  hasUnread?: boolean; // 안 읽은 알림이 있으면 종 아이콘에 빨간 점
   onPressLeft?: () => void;
   onPressLocation?: () => void;
   onPressSearch?: () => void;
@@ -17,6 +18,7 @@ export default function Header({
   type = 'home',
   title,
   location,
+  hasUnread = false,
   onPressLeft,
   onPressLocation,
   onPressSearch,
@@ -55,12 +57,17 @@ export default function Header({
           <Pressable
             onPress={onPressBell}
             accessibilityRole="button"
-            accessibilityLabel="알림"
+            accessibilityLabel={hasUnread ? '알림, 안 읽은 알림 있음' : '알림'}
             hitSlop={8}
           >
             <Image
-              source={require('../../../assets/icons/bell.png')}
-              style={styles.icon}
+              source={
+                hasUnread
+                  ? require('../../../assets/icons/bell-new.png')
+                  : require('../../../assets/icons/bell.png')
+              }
+              // 빨간 점 색을 살리려고 tintColor를 빼 둠
+              style={hasUnread ? styles.iconOriginal : styles.icon}
               resizeMode="contain"
             />
           </Pressable>
@@ -147,6 +154,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0,
     color: COLORS.text,
     includeFontPadding: false,
+  },
+
+  iconOriginal: {
+    width: 24,
+    height: 24,
   },
 
   icon: {

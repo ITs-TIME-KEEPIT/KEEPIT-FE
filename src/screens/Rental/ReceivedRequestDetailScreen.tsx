@@ -63,7 +63,11 @@ export default function ReceivedRequestDetailScreen({ navigation, route }: Props
     setRejectOpen(false);
     setRentalStage(rental.id, 'rejected', reason);
     Alert.alert('신청 거절', '거절 사유를 대여자에게 전달했어요.', [
-      { text: '확인', onPress: () => navigation.goBack() },
+      // Figma: 거절하면 받은 신청 목록으로 이동 (목록에 있던 옷 필터는 유지)
+      {
+        text: '확인',
+        onPress: () => navigation.popTo('ReceivedRequests', undefined, { merge: true }),
+      },
     ]);
   };
 

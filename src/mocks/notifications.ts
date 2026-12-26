@@ -23,6 +23,13 @@ export const MOCK_NOTIFICATIONS: Notification[] = [
     read: false,
   },
   {
+    id: 'noti-rejected',
+    title: '신청이 거절됐어요',
+    body: '울 롱 코트 · 등록자가 신청을 거절했어요. 거래 상세에서 사유를 확인해주세요.',
+    timeLabel: '어제',
+    read: true,
+  },
+  {
     id: 'noti-expired',
     title: '신청이 만료됐어요',
     body: '린넨 셔츠 원피스 · 등록자가 48시간 안에 응답하지 않았어요.',

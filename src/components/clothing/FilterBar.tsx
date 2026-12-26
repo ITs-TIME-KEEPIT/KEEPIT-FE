@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Image, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 
 import { COLORS } from '../../constants/colors';
 import { CATEGORIES } from '../../constants/clothing';
@@ -27,13 +27,16 @@ export default function FilterBar({
   onPressDate,
   onPressFilter,
 }: FilterBarProps) {
+  // 다음 칩이 잘려 보여야 옆으로 더 있다는 걸 알 수 있어, 딱 맞게 끝나는 폭(390 이상)에서는 간격을 줄임
+  const chipGap = useWindowDimensions().width < 390 ? 12 : 6;
+
   return (
     <View style={styles.filterBar}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.chipScroll}
-        contentContainerStyle={styles.chips}
+        contentContainerStyle={[styles.chips, { gap: chipGap }]}
       >
         {CATEGORY_CHIPS.map((item) =>
           item === category ? (
@@ -94,7 +97,6 @@ const styles = StyleSheet.create({
 
   chips: {
     alignItems: 'center',
-    gap: 12,
   },
 
   divider: {

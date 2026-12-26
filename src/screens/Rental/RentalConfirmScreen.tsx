@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, View, Text, ScrollView, StyleSheet } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -12,6 +13,7 @@ import { createRental } from '../../state/rentalStore';
 import { serverClothesId, useServerClothing } from '../../api/clothing';
 import { getRentalQuote, requestServerRental, type RentalQuote } from '../../api/rentalRequest';
 import { formatDate } from '../../utils/formatDate';
+import { parseDay } from '../../utils/tradeStage';
 
 import Header from '../../components/common/Header';
 import CheckInputField from '../../components/common/CheckInputField';
@@ -20,6 +22,7 @@ import CtaButton from '../../components/common/CtaButton';
 import CtaDisabledButton from '../../components/common/CtaDisabledButton';
 import ItemSummary from '../../components/rental/ItemSummary';
 import InfoRow from '../../components/rental/InfoRow';
+import HolidayShippingPopup from '../../components/rental/HolidayShippingPopup';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'RentalConfirm'>;
 
@@ -31,9 +34,11 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
   const cloth = serverId ? remote.item : local;
   const [quote, setQuote] = useState<RentalQuote>();
   const [quoteError, setQuoteError] = useState('');
+  const [holidayConfirmed, setHolidayConfirmed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   useEffect(() => {
     if (!serverId) return;
@@ -64,7 +69,11 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
   const allAgreed = agreed.every(Boolean);
 
   // 전체 동의는 하위 항목에서 계산 -> 하위 3개가 모두 체크되면 자동 체크, 하나라도 풀리면 자동 해제
-  const toggleAll = () => setAgreed(rules.map(() => !allAgreed));
+  const toggleAll = () => {
+    setAgreed(rules.map(() => !allAgreed));
+    // Figma: 전체 동의를 누르면 신청하기 버튼 쪽으로 내려감
+    if (!allAgreed) scrollRef.current?.scrollToEnd();
+  };
   const toggle = (index: number) => setAgreed((prev) => prev.map((v, i) => (i === index ? !v : v)));
 
   if (!cloth || cloth.hidden || cloth.deleted) {
@@ -82,6 +91,7 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
   }
 
   const isDirect = method === '직거래';
+  const holiday = quote?.holidayDeliveryNotice;
   const shippingFee = quote
     ? (quote.deliveryFee ?? undefined)
     : isDirect
@@ -127,6 +137,7 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
       <Header type="back" title="신청 확인" onPressLeft={() => navigation.goBack()} />
 
       <ScrollView
+        ref={scrollRef}
         style={styles.scrollView}
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
@@ -235,6 +246,27 @@ export default function RentalConfirmScreen({ navigation, route }: Props) {
           <CtaDisabledButton title={pending ? '신청 중…' : '신청하기'} />
         )}
       </View>
+
+      {holiday && (
+        <HolidayShippingPopup
+          visible={!holidayConfirmed}
+          holiday={{
+            name: holiday.name,
+            start: new Date(parseDay(holiday.startDate)),
+            end: new Date(parseDay(holiday.endDate)),
+            shippingDeadline: holiday.deliveryCutoffDate
+              ? new Date(parseDay(holiday.deliveryCutoffDate))
+              : null,
+          }}
+          arrivalDate={new Date(parseDay(holiday.expectedArrivalDate))}
+          onConfirm={() => setHolidayConfirmed(true)}
+          onSwitchToDirect={() => {
+            // 직거래 비용을 새로 받을 때까지 신청을 막습니다
+            setQuote(undefined);
+            navigation.setParams({ method: '직거래' });
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

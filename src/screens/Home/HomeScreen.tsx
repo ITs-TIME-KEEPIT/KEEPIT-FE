@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import type { MainTabScreenProps } from '../../navigation/RootNavigator';
 import { Animated, View, Text, Image, Pressable, FlatList, StyleSheet } from 'react-native';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
@@ -6,6 +7,7 @@ import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context'
 import { COLORS } from '../../constants/colors';
 
 import Header from '../../components/common/Header';
+import { tabBarBottom } from '../../components/common/TabBar';
 import ClothCard from '../../components/clothing/ClothCard';
 import FilterBar, { type CategoryChip } from '../../components/clothing/FilterBar';
 import SecondaryButton from '../../components/common/SecondaryButton';
@@ -17,6 +19,7 @@ import Keepee from '../../components/common/Keepee';
 import type { Region } from '../../constants/regions';
 import { INITIAL_FILTER } from '../../types/filter';
 import type { DateRange, DetailFilter } from '../../types/filter';
+import { hasUnreadNotifications } from '../My/NotificationsScreen';
 import { useClothingCatalog } from '../../api/clothing';
 import { clothingQuery, useClothingFilterData } from '../../api/clothingFilters';
 import { clothBadges, filterClothItems, isFilterActive } from '../../utils/filterClothItems';
@@ -32,6 +35,9 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
   const [dateRange, setDateRange] = useState<DateRange>(null);
   const [dateOpen, setDateOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [hasUnread, setHasUnread] = useState(hasUnreadNotifications);
+  // 알림함에서 읽고 돌아오면 빨간 점을 갱신
+  useFocusEffect(useCallback(() => setHasUnread(hasUnreadNotifications()), []));
   const fabCollapse = useState(() => new Animated.Value(0))[0];
 
   useEffect(() => {
@@ -63,6 +69,7 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
     <SafeAreaView style={styles.container} edges={['top']}>
       <Header
         location={region?.district ?? '전체'}
+        hasUnread={hasUnread}
         onPressLocation={() => setRegionOpen(true)}
         onPressSearch={() => navigation.navigate('Search')}
         onPressBell={() => navigation.navigate('Notifications')}
@@ -116,7 +123,7 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
             />
           )}
           ListEmptyComponent={
-            loading || filterData.loading || filterData.error ? undefined : (
+            loading || catalogError || filterData.loading || filterData.error ? undefined : (
               <View style={styles.empty}>
                 <Keepee motion="error" style={styles.character} />
                 <Text style={styles.emptyTitle}>조건에 맞는 옷이 없어요</Text>
@@ -133,12 +140,12 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
           }
         />
 
-        {(catalog || clothes.length > 0) && (
+        {(catalog || catalogError) && (
           <Animated.View
             style={[
               styles.fab,
               {
-                bottom: 90 + Math.max(bottom, 24),
+                bottom: 90 + tabBarBottom(bottom),
                 width: fabCollapse.interpolate({ inputRange: [0, 1], outputRange: [112, 52] }),
               },
             ]}
@@ -178,7 +185,7 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
         value={appliedFilter}
         context={context}
         countFor={(filter) =>
-          catalog || loading
+          catalog || catalogError || loading
             ? undefined
             : (dateRange || filter.colors.length > 0) && (filterData.loading || filterData.error)
               ? undefined

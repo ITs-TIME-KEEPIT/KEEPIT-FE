@@ -137,10 +137,6 @@ export default function MyClothesScreen({
               style={styles.action}
               accessibilityRole="button"
               onPress={() => {
-                if (selected.inProgressRentals.length) {
-                  Alert.alert('수정할 수 없어요', '진행 중인 거래를 먼저 완료해주세요.');
-                  return;
-                }
                 setSelected(null);
                 navigation.navigate('ClothRegister', {
                   clothId: `server-clothes:${selected.clothesId}`,
@@ -190,8 +186,8 @@ export default function MyClothesScreen({
             <View style={styles.note}>
               <Image source={require('../../../assets/icons/info.png')} style={styles.info} />
               <Text style={styles.noteText}>
-                진행 중인 거래가 있으면 수정·삭제할 수 없어요. 대여 중지해도 이미 수락된 거래는
-                그대로 진행돼요.
+                진행 중인 거래가 있으면 삭제할 수 없어요. 대여 중지해도 이미 수락된 거래는 그대로
+                진행돼요.
               </Text>
             </View>
           </View>

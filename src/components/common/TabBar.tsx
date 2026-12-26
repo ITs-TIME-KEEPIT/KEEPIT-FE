@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, View, Text, Image, Pressable, StyleSheet } from 'react-native';
+import { Animated, Platform, View, Text, Image, Pressable, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { COLORS } from '../../constants/colors';
@@ -16,6 +16,12 @@ const TABS = [
   { key: 'trade', label: '내 거래', icon: require('../../../assets/icons/list.png') },
   { key: 'my', label: '마이', icon: require('../../../assets/icons/user.png') },
 ] as const;
+
+const MARGIN = 25; // 화면 좌우, 아래 간격을 같게 맞춤
+
+// 안드로이드는 시스템 내비게이션 버튼에 가리지 않게 그 위로 올림
+export const tabBarBottom = (inset: number) =>
+  Platform.OS === 'ios' ? MARGIN : Math.max(inset, MARGIN);
 
 const INSET = 4; // 컨테이너 안쪽 여백 (선택 배경 위치 계산에 사용)
 
@@ -48,7 +54,7 @@ export default function TabBar({ active, onPressTab }: TabBarProps) {
       style={[
         styles.container,
         {
-          bottom: Math.max(bottom, 24),
+          bottom: tabBarBottom(bottom),
         },
       ]}
     >
@@ -83,8 +89,8 @@ export default function TabBar({ active, onPressTab }: TabBarProps) {
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    left: 25,
-    right: 25,
+    left: MARGIN,
+    right: MARGIN,
     height: 68,
     padding: INSET,
     borderRadius: 40,
