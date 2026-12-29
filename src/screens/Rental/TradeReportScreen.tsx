@@ -14,41 +14,56 @@ import RadioInputField from '../../components/common/RadioInputField';
 import InfoNote from '../../components/rental/InfoNote';
 import { COLORS } from '../../constants/colors';
 import { reportRental } from '../../state/rentalStore';
+import { createReport, reportReasons, type ReportType } from '../../api/reports';
+import { isServerRentalId } from '../../utils/tradeStage';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'TradeReport'>;
 
-const REASONS = [
-  '얼룩·오염 (세탁으로 지워질 것 같아요)',
-  '수선이 필요해요 (작은 구멍, 안 지워지는 얼룩)',
-  '입을 수 없어요 (찢어짐, 탈색)',
-  '반납이 늦어지고 있어요',
-  '옷을 받지 못했어요 (노쇼)',
-  '기타',
-] as const;
-const ETC = REASONS[5];
+const REASONS = Object.keys(reportReasons) as ReportType[];
+const ETC = 'ETC';
 
 /* TRD-580 문제 신고. 접수 후 판단은 운영자가 합니다 */
 export default function TradeReportScreen({ navigation, route }: Props) {
   const [reason, setReason] = useState<(typeof REASONS)[number] | null>(null);
   const [detail, setDetail] = useState('');
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const scrollRef = useRef<ScrollViewInstance>(null);
 
   // 입력칸이 본문 맨 아래라, 키보드가 열리면 끝까지 스크롤해 입력칸 전체를 보여줌
   useEffect(() => {
-    const sub = Keyboard.addListener('keyboardDidShow', () => scrollRef.current?.scrollToEnd());
-    return () => sub.remove();
+    const show = Keyboard.addListener('keyboardDidShow', () => {
+      setKeyboardOpen(true);
+      requestAnimationFrame(() => scrollRef.current?.scrollToEnd());
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
   }, []);
 
   const text = detail.trim();
   const canSubmit = !!reason && (reason !== ETC || !!text);
 
-  const submit = () => {
+  const pending = useRef(false);
+  const submit = async () => {
+    if (!reason || !canSubmit || pending.current) return;
+    pending.current = true;
     try {
-      reportRental(route.params.rentalId, reason === ETC ? `${reason}: ${text}` : reason!);
+      const { rentalId } = route.params;
+      if (isServerRentalId(rentalId)) {
+        await createReport(Number(rentalId), reason, text);
+        if (!navigation.isFocused()) return;
+      } else {
+        const label = reportReasons[reason];
+        reportRental(rentalId, text ? `${label}: ${text}` : label);
+      }
       Alert.alert('신고를 접수했어요', '운영자가 사진을 확인하고 양쪽에 결과를 알려드려요.', [
         { text: '확인', onPress: () => navigation.goBack() },
       ]);
     } catch (error) {
+      pending.current = false;
+      if (!navigation.isFocused()) return;
       Alert.alert('문제 신고', error instanceof Error ? error.message : '다시 시도해주세요.');
     }
   };
@@ -62,6 +77,7 @@ export default function TradeReportScreen({ navigation, route }: Props) {
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={styles.body}
+          keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
           showsVerticalScrollIndicator={false}
@@ -74,25 +90,23 @@ export default function TradeReportScreen({ navigation, route }: Props) {
             {REASONS.filter((item) => item !== ETC).map((item) => (
               <RadioInputField
                 key={item}
-                label={item}
+                label={reportReasons[item]}
                 selected={reason === item}
                 onPress={() => setReason(item)}
               />
             ))}
             <View style={styles.etc}>
               <RadioInputField
-                label={ETC}
+                label={reportReasons[ETC]}
                 selected={reason === ETC}
                 onPress={() => setReason(ETC)}
               />
-              {/* '기타'를 골라야만 입력 가능 */}
               <AreaInputField
                 label=""
                 placeholder="어디에 어떤 문제가 있는지 적어주세요"
                 value={detail}
                 onChangeText={setDetail}
-                editable={reason === ETC}
-                maxLength={500}
+                maxLength={1000}
               />
             </View>
           </View>
@@ -100,13 +114,15 @@ export default function TradeReportScreen({ navigation, route }: Props) {
           <InfoNote text="운영자가 1~4단계 사진을 비교해서 확인하고 양쪽에 결과를 알려드려요 (11/7 데모는 운영자 수동 처리)" />
         </ScrollView>
 
-        <View style={styles.bottomCta}>
-          {canSubmit ? (
-            <CtaButton title="신고하기" onPress={submit} />
-          ) : (
-            <CtaDisabledButton title="신고하기" />
-          )}
-        </View>
+        {!keyboardOpen && (
+          <View style={styles.bottomCta}>
+            {canSubmit ? (
+              <CtaButton title="신고하기" onPress={submit} />
+            ) : (
+              <CtaDisabledButton title="신고하기" />
+            )}
+          </View>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -122,7 +138,7 @@ const styles = StyleSheet.create({
     gap: 20,
     paddingTop: 20,
     paddingHorizontal: 20,
-    paddingBottom: 24,
+    paddingBottom: 15,
   },
 
   title: {

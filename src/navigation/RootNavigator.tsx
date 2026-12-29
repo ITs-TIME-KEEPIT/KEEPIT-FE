@@ -72,11 +72,11 @@ export type RootStackParamList = {
   RentalComplete: { rentalId: number } | undefined;
   ReceivedRequests: { clothId?: string } | undefined;
   ReceivedRequestDetail: { rentalId: string };
-  TradeDetail: { rentalId: string };
+  TradeDetail: { rentalId: string; photosReviewed?: boolean };
   MyClothes: undefined;
   // stage가 있으면 서버 거래 사진입니다 (ownerWashes는 반납 안내 문구용)
   TradePhoto: { rentalId: string; stage?: CheckpointStage; ownerWashes?: boolean };
-  TradePhotoCompare: { rentalId: string };
+  TradePhotoCompare: { rentalId: string; ownerReview?: boolean };
   TradeComplete: { rentalId: string };
   TradeReport: { rentalId: string };
 };

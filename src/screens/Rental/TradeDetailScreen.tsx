@@ -30,6 +30,7 @@ import type {
   RentalDetailResponse,
 } from '../../types/rental';
 import { formatDate, formatDday } from '../../utils/formatDate';
+import { canReportRental } from '../../api/reports';
 import { isServerRentalId, STAGE_STEP, toRental } from '../../utils/tradeStage';
 
 import Header from '../../components/common/Header';
@@ -254,6 +255,7 @@ function ServerTradeDetail({ navigation, route }: Props) {
         ? data.rejectReasonDetail
         : data.rejectReason && REJECT_REASONS[REJECT_CODES.indexOf(data.rejectReason)],
     cancelReason: data.cancelReason,
+    photosReviewed: route.params.photosReviewed,
   };
   const isOwner = data.viewerRole === 'OWNER';
   const borrowerWashes = data.laundryBy === 'BORROWER';
@@ -298,41 +300,50 @@ function ServerTradeDetail({ navigation, route }: Props) {
     });
   };
 
-  const primary = !myTurn
-    ? null
-    : data.nextAction === 'WAIT_RESPONSE'
-      ? { title: '수락하기', onPress: accept }
-      : photoStage
-        ? {
-            title: PHOTO_BUTTONS[PHOTO_STAGES[photoStage]],
-            onPress: () =>
-              navigation.navigate('TradePhoto', {
-                rentalId: route.params.rentalId,
-                stage: photoStage,
-                ownerWashes: data.laundryBy === 'OWNER',
-              }),
-          }
-        : data.nextAction === 'COMPLETE'
+  const reportable = canReportRental(data.status, data.viewerRole);
+  const ownerReview = isOwner && myTurn && data.nextAction === 'COMPLETE';
+  const compare = {
+    title: rental.photosReviewed ? '사진 다시 보기' : '사진 비교하기',
+    onPress: () =>
+      navigation.navigate('TradePhotoCompare', { rentalId: route.params.rentalId, ownerReview }),
+  };
+  const showCompare =
+    data.status === 'RETURNED' &&
+    reportable &&
+    (!isOwner || (ownerReview && !rental.photosReviewed));
+  const primary = showCompare
+    ? compare
+    : !myTurn
+      ? null
+      : data.nextAction === 'WAIT_RESPONSE'
+        ? { title: '수락하기', onPress: accept }
+        : photoStage
           ? {
-              title: '거래 완료',
+              title: PHOTO_BUTTONS[PHOTO_STAGES[photoStage]],
               onPress: () =>
-                confirm(
-                  '돌려받은 옷을 확인했나요?',
-                  '거래 완료 후에는 되돌릴 수 없어요.',
-                  '거래 완료',
-                  () => run(() => advanceRental(rentalId, 'complete')),
-                ),
+                navigation.navigate('TradePhoto', {
+                  rentalId: route.params.rentalId,
+                  stage: photoStage,
+                  ownerWashes: data.laundryBy === 'OWNER',
+                }),
             }
-          : null;
+          : data.nextAction === 'COMPLETE'
+            ? {
+                title: '거래 완료',
+                onPress: () =>
+                  confirm(
+                    '돌려받은 옷을 확인했나요?',
+                    '거래 완료 후에는 되돌릴 수 없어요.',
+                    '거래 완료',
+                    () => run(() => advanceRental(rentalId, 'complete')),
+                  ),
+              }
+            : null;
   const secondary =
     myTurn && data.nextAction === 'WAIT_RESPONSE'
       ? { title: '거절하기', onPress: () => setRejectOpen(true) }
-      : myTurn && data.nextAction === 'COMPLETE'
-        ? {
-            title: '사진 비교하기',
-            onPress: () =>
-              navigation.navigate('TradePhotoCompare', { rentalId: route.params.rentalId }),
-          }
+      : ownerReview && rental.photosReviewed
+        ? compare
         : data.status === 'REQUESTED' && data.viewerRole === 'BORROWER'
           ? {
               title: '신청 취소',
@@ -343,7 +354,13 @@ function ServerTradeDetail({ navigation, route }: Props) {
             }
           : data.status === 'ACCEPTED'
             ? { title: '거래 취소', onPress: () => setCancelOpen(true) }
-            : null;
+            : data.status === 'HANDED_OVER' && data.viewerRole === 'BORROWER' && reportable
+              ? {
+                  title: '문제 신고',
+                  onPress: () =>
+                    navigation.navigate('TradeReport', { rentalId: route.params.rentalId }),
+                }
+              : null;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
