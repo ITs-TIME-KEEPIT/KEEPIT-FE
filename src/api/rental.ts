@@ -43,8 +43,15 @@ export const advanceRental = (
 ) => apiPatch<null>(`/api/v1/rentals/${rentalId}/${step}`);
 
 /* 내 거래 (MYP-601). BORROWER=빌린 옷, OWNER=빌려준 옷, 최신 신청순 */
-export const getMyRentals = (role: 'BORROWER' | 'OWNER') =>
-  apiGet<MyRentalResponse[]>('/api/v1/users/me/rentals', { role });
+// shortcut: 통합 응답이 없어 role별로 두 번 요청합니다, 백엔드 통합 응답이 배포되면 한 번으로 변경
+export async function getMyRentals() {
+  const [BORROWER, OWNER] = await Promise.all(
+    ['BORROWER', 'OWNER'].map((role) =>
+      apiGet<MyRentalResponse[]>('/api/v1/users/me/rentals', { role }),
+    ),
+  );
+  return { BORROWER, OWNER };
+}
 
 /* 체크포인트 사진 비교 (TRD-550) */
 export const getRentalCheckpoints = (rentalId: number) =>

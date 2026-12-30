@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, Image, Pressable, FlatList, StyleSheet } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useIsFocused } from '@react-navigation/native';
+import { useFocusEffect } from '@react-navigation/native';
 
 import type { MainTabScreenProps } from '../../navigation/RootNavigator';
 
@@ -11,7 +11,6 @@ import { useRentalState } from '../../state/rentalStore';
 import { formatMonthDay } from '../../utils/formatDate';
 import { STATUS_STAGE, TRADE_METHOD, stageBadge } from '../../utils/tradeStage';
 import { getMyRentals } from '../../api/rental';
-import type { MyRentalResponse } from '../../types/rental';
 
 import Badge from '../../components/common/Badge';
 import Keepee from '../../components/common/Keepee';
@@ -45,33 +44,42 @@ export default function MyTradesScreen({ navigation, route }: MainTabScreenProps
   );
 
   // shortcut: 서버 거래를 mock 거래 위에 함께 보여 줍니다, 로그인 연동 후 mock 제거
-  // 탭을 바꾸거나 거래 상세에서 돌아오면 다시 불러옵니다
-  const focused = useIsFocused();
+  // 화면에 들어올 때 두 탭을 함께 불러와 보관하고, 탭을 바꿀 때는 보관한 값을 씁니다
   const role = lending ? 'OWNER' : 'BORROWER';
-  const [response, setResponse] = useState<{
-    role?: typeof role;
-    items: MyRentalResponse[];
-    error?: string;
-  }>({ items: [] });
-  // 탭을 바꾼 직후 이전 탭 응답이 보이지 않게, 지금 탭의 응답만 씁니다
-  const server =
-    response.role === role
-      ? { ...response, loading: false }
-      : { items: [] as MyRentalResponse[], loading: true, error: undefined };
+  const [trades, setTrades] = useState<Awaited<ReturnType<typeof getMyRentals>>>();
+  const [error, setError] = useState<string>();
+  const [refreshing, setRefreshing] = useState(false);
+  const latest = useRef(0);
+  const loading = !trades && !error;
 
-  useEffect(() => {
-    if (!focused) return;
-    let alive = true;
-    getMyRentals(role)
-      .then((items) => alive && setResponse({ role, items }))
-      .catch((error: Error) => alive && setResponse({ role, items: [], error: error.message }));
-    return () => {
-      alive = false;
-    };
-  }, [role, focused]);
+  // 진입 요청과 새로고침이 겹치면 마지막 요청의 결과만 씁니다
+  const load = useCallback(async () => {
+    const request = ++latest.current;
+    try {
+      const result = await getMyRentals();
+      if (request !== latest.current) return;
+      setTrades(result);
+      setError(undefined);
+    } catch (failure) {
+      // 실패해도 이미 불러온 목록은 유지합니다
+      if (request === latest.current) setError((failure as Error).message);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  async function refresh() {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  }
 
   const cards: Card[] = [
-    ...server.items.map((item) => ({
+    ...(trades?.[role] ?? []).map((item) => ({
       key: `server-${item.rentalId}`,
       imageUrl: item.thumbnailUrl ?? undefined,
       badge: stageBadge(
@@ -122,17 +130,19 @@ export default function MyTradesScreen({ navigation, route }: MainTabScreenProps
         ))}
       </View>
 
-      {server.loading && <Text style={styles.empty}>거래를 불러오고 있어요</Text>}
-      {!!server.error && (
-        <Text style={styles.empty}>서버 거래를 불러오지 못했어요. {server.error}</Text>
-      )}
+      {loading && <Text style={styles.empty}>거래를 불러오고 있어요</Text>}
+      {!!error && <Text style={styles.empty}>서버 거래를 불러오지 못했어요. {error}</Text>}
 
+      {/* key: 탭마다 맨 위에서 시작합니다 */}
       <FlatList
+        key={role}
         data={cards}
+        refreshing={refreshing}
+        onRefresh={refresh}
         keyExtractor={(card) => card.key}
         contentContainerStyle={{ paddingBottom: 110 + bottom }}
         ListEmptyComponent={
-          server.loading || server.error ? undefined : (
+          loading || error ? undefined : (
             <View style={styles.emptyBox}>
               <Keepee motion="idle" style={styles.character} />
               <Text style={styles.emptyTitle}>아직 {tab}이 없어요</Text>
