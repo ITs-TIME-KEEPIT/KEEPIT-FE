@@ -88,6 +88,27 @@ export default function TradePhotoCompareScreen({ navigation, route }: Props) {
           onPart={setPart}
           onView={setViewing}
         />
+        <View style={[styles.bottomCta, route.params.ownerReview && styles.twoActions]}>
+          {route.params.ownerReview && (
+            <CtaButton
+              title="다음"
+              onPress={() =>
+                navigation.popTo('TradeDetail', {
+                  rentalId: route.params.rentalId,
+                  photosReviewed: true,
+                })
+              }
+            />
+          )}
+          <View style={styles.secondary}>
+            <DefaultButton
+              title="문제 신고하기"
+              onPress={() =>
+                navigation.navigate('TradeReport', { rentalId: route.params.rentalId })
+              }
+            />
+          </View>
+        </View>
         {viewing !== null && (
           <StageViewer stages={stages} index={viewing} onClose={() => setViewing(null)} />
         )}
@@ -151,7 +172,12 @@ export default function TradePhotoCompareScreen({ navigation, route }: Props) {
         onView={setViewing}
       />
 
-      <View style={styles.bottomCta}>
+      <View
+        style={[
+          styles.bottomCta,
+          rental.ownerId === currentUserId && rental.stage === 'returned' && styles.twoActions,
+        ]}
+      >
         {rental.ownerId === currentUserId && rental.stage === 'returned' && (
           <CtaButton
             title="다음"
@@ -337,6 +363,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
 
+  twoActions: { paddingBottom: 24 },
   bottomCta: {
     paddingTop: 12,
     paddingHorizontal: 20,
