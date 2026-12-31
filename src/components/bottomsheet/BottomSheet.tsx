@@ -4,6 +4,7 @@ import {
   Text,
   Image,
   Modal,
+  ScrollView,
   Keyboard,
   Pressable,
   KeyboardAvoidingView,
@@ -17,6 +18,7 @@ interface BottomSheetProps {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  reasonSheet?: boolean;
   footer?: React.ReactNode;
 }
 
@@ -25,6 +27,7 @@ export default function BottomSheet({
   title,
   onClose,
   children,
+  reasonSheet = false,
   footer,
 }: BottomSheetProps) {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -57,8 +60,13 @@ export default function BottomSheet({
           style={styles.dim}
         />
 
-        {/* Figma: 마지막 요소는 화면 맨 아래에서 32, 키보드가 열리면 키보드 위 24 */}
-        <View style={[styles.sheet, { paddingBottom: keyboardOpen ? 24 : 32 }]}>
+        <View
+          style={[
+            styles.sheet,
+            reasonSheet && styles.reasonSheet,
+            { paddingBottom: keyboardOpen ? (reasonSheet ? 16 : 24) : 32 },
+          ]}
+        >
           <View style={styles.handle} />
           <View style={styles.titleRow}>
             <Text style={styles.title}>{title}</Text>
@@ -76,8 +84,21 @@ export default function BottomSheet({
             </Pressable>
           </View>
 
-          {children}
-          {footer}
+          {reasonSheet ? (
+            <ScrollView
+              style={styles.reasonBody}
+              contentContainerStyle={styles.reasonContent}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            children
+          )}
+          {(!reasonSheet || !keyboardOpen) &&
+            (reasonSheet ? <View style={styles.reasonFooter}>{footer}</View> : footer)}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -100,6 +121,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.dim,
   },
 
+  reasonSheet: { maxHeight: '100%' },
+  reasonBody: { flexGrow: 0, marginTop: -12 },
+  reasonContent: { paddingTop: 12, gap: 16 },
+  reasonFooter: { marginTop: 4 },
   sheet: {
     paddingHorizontal: 20,
     paddingTop: 8,

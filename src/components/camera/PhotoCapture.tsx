@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
 import { useIsFocused } from '@react-navigation/native';
@@ -48,6 +48,7 @@ export default function PhotoCapture({
   initialPart,
   extra,
 }: Props) {
+  const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const busy = useRef(false);
   const alive = useRef(true);
@@ -260,7 +261,12 @@ export default function PhotoCapture({
         </Pressable>
       )}
       <Text style={styles.notice}>대충 찍으면 분쟁이 생겼을 때 불리할 수 있어요</Text>
-      <View style={styles.controls}>
+      <View
+        style={[
+          styles.controls,
+          guideCaption && { paddingBottom: Math.max(0, 32 - insets.bottom) },
+        ]}
+      >
         <Pressable
           onPress={retake}
           disabled={!preview || capturing}

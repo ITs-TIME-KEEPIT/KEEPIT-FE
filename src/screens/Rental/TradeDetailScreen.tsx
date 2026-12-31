@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Alert, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
@@ -9,10 +9,14 @@ import type { RootStackParamList } from '../../navigation/RootNavigator';
 import {
   acceptRentalRequest,
   advanceRental,
+  cancellationMode,
   cancelRentalRequest,
   getRentalDetail,
   rejectRentalRequest,
 } from '../../api/rental';
+import { RequestSummary } from './ReceivedRequestDetailScreen';
+import { CompletionView } from './TradeCompleteScreen';
+import { useServerClothing } from '../../api/clothing';
 import { COLORS } from '../../constants/colors';
 import { useClothingItems } from '../../state/clothingStore';
 import {
@@ -30,8 +34,8 @@ import type {
   RentalDetailResponse,
 } from '../../types/rental';
 import { formatDate, formatDday } from '../../utils/formatDate';
+import { hoursUntil, isServerRentalId, STAGE_STEP, toRental } from '../../utils/tradeStage';
 import { canReportRental } from '../../api/reports';
-import { isServerRentalId, STAGE_STEP, toRental } from '../../utils/tradeStage';
 
 import Header from '../../components/common/Header';
 import TradeStepper from '../../components/common/TradeStepper';
@@ -148,6 +152,18 @@ function nextAction(
 
 type Action = ReturnType<typeof nextAction>;
 
+function DefectNote({ defect, isOwner }: { defect: string; isOwner: boolean }) {
+  const prefix = isOwner ? '등록 때 고지한 하자' : '등록 때 고지된 하자';
+  const hint = isOwner
+    ? '빌린 사람에게도 같은 내용이 보여요'
+    : '그 밖의 하자가 보이면 수령 사진과 함께 신고해주세요';
+  return (
+    <View style={styles.defectNote}>
+      <InfoNote text={prefix + ': ' + defect + '. ' + hint} />
+    </View>
+  );
+}
+
 function NextActionView({ action }: { action: Action }) {
   return (
     <View style={styles.nextAction}>
@@ -164,7 +180,7 @@ function NextActionView({ action }: { action: Action }) {
 // shortcut: 숫자 id는 서버 거래로 보고 mock 화면과 따로 그립니다, 전체 API 연동 후 mock 제거하며 합칩니다
 export default function TradeDetailScreen(props: Props) {
   return isServerRentalId(props.route.params.rentalId) ? (
-    <ServerTradeDetail {...props} />
+    <ServerTradeDetail key={props.route.params.rentalId} {...props} />
   ) : (
     <LocalTradeDetail {...props} />
   );
@@ -198,12 +214,39 @@ function SmsButton({ phone }: { phone: string }) {
   );
 }
 
+function useTradeRequest(setReload: React.Dispatch<React.SetStateAction<number>>) {
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  // 실패해도 화면은 그대로 두고 서버 메시지를 알려 줍니다
+  const run = async (request: () => Promise<unknown>) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      await request();
+      setReload((value) => value + 1);
+    } catch (error) {
+      Alert.alert(
+        '처리하지 못했어요',
+        error instanceof Error ? error.message : '다시 시도해주세요.',
+      );
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  };
+  return { busy, run };
+}
+
 /* 서버 거래 상세. 내 차례인 단계의 버튼만 보여 주고, 처리 후 다시 불러옵니다 */
 function ServerTradeDetail({ navigation, route }: Props) {
   const rentalId = Number(route.params.rentalId);
   const [state, setState] = useState<{ data?: RentalDetailResponse; error?: string }>({});
+  const { item: cloth } = useServerClothing(state.data?.clothingId.toString(), false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [seenNotice, setSeenNotice] = useState<number>();
   const [reload, setReload] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useTradeRequest(setReload);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   // 촬영 화면에서 단계를 처리하고 돌아오면 다시 불러옵니다
@@ -219,22 +262,6 @@ function ServerTradeDetail({ navigation, route }: Props) {
       alive = false;
     };
   }, [rentalId, reload, focused]);
-
-  // 실패해도 화면은 그대로 두고 서버 메시지를 알려 줍니다
-  const run = async (request: () => Promise<unknown>) => {
-    setBusy(true);
-    try {
-      await request();
-      setReload((value) => value + 1);
-    } catch (error) {
-      Alert.alert(
-        '처리하지 못했어요',
-        error instanceof Error ? error.message : '다시 시도해주세요.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const header = <Header type="back" title="거래 상세" onPressLeft={() => navigation.goBack()} />;
   const { data, error } = state;
@@ -300,6 +327,82 @@ function ServerTradeDetail({ navigation, route }: Props) {
     });
   };
 
+  const item = {
+    title: data.clothingTitle,
+    price: data.rentalFee,
+    imageUrl: cloth?.imageUrl,
+    region: cloth?.region ?? '',
+  };
+  const defect = cloth?.detail?.defect?.description;
+  if (data.status === 'COMPLETED') {
+    return (
+      <CompletionView
+        rental={rental}
+        cloth={item}
+        isOwner={isOwner}
+        partnerName={isOwner ? data.borrowerNickname : data.ownerNickname}
+        hiddenAt={data.phoneHiddenAt}
+        close={() =>
+          navigation.reset({
+            index: 0,
+            routes: [
+              {
+                name: 'Main',
+                params: { screen: 'MyTrades', params: { tab: isOwner ? '빌려준 옷' : '빌린 옷' } },
+              },
+            ],
+          })
+        }
+      />
+    );
+  }
+  if (isOwner && data.status === 'REQUESTED' && myTurn && data.nextAction === 'WAIT_RESPONSE') {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <Header type="back" title="신청 상세" onPressLeft={() => navigation.goBack()} />
+        <RequestSummary
+          rental={rental}
+          cloth={item}
+          name={data.borrowerNickname}
+          imageUrl={data.counterpartProfileImageUrl ?? undefined}
+          hours={hoursUntil(data.expiresAt)}
+          borrowerWashes={borrowerWashes}
+          onProfile={() => navigation.navigate('UserProfile', { userId: rental.borrowerId })}
+        />
+        <View
+          style={[styles.bottomCta, styles.compactFooter]}
+          pointerEvents={busy ? 'none' : 'auto'}
+        >
+          <CtaButton title="수락하기" onPress={accept} />
+          <View style={styles.secondary}>
+            <DefaultButton title="거절하기" onPress={() => setRejectOpen(true)} />
+          </View>
+        </View>
+        <RejectReasonSheet
+          visible={rejectOpen}
+          onReject={reject}
+          onClose={() => setRejectOpen(false)}
+        />
+      </SafeAreaView>
+    );
+  }
+  const goPhoto = () => {
+    if (photoStage)
+      navigation.navigate('TradePhoto', {
+        rentalId: route.params.rentalId,
+        stage: photoStage,
+        ownerWashes: !borrowerWashes,
+      });
+  };
+  const phone = data.counterpartPhone;
+  const laundryDue = borrowerWashes && seenNotice !== rentalId;
+  const receiptDue = focused && !isOwner && data.status === 'RECEIVED' && laundryDue;
+  const confirmLaundry = () => {
+    setSeenNotice(rentalId);
+    setHandoffOpen(false);
+    if (handoffOpen) goPhoto();
+  };
+  const cancelMode = cancellationMode(data);
   const reportable = canReportRental(data.status, data.viewerRole);
   const ownerReview = isOwner && myTurn && data.nextAction === 'COMPLETE';
   const compare = {
@@ -315,52 +418,44 @@ function ServerTradeDetail({ navigation, route }: Props) {
     ? compare
     : !myTurn
       ? null
-      : data.nextAction === 'WAIT_RESPONSE'
-        ? { title: '수락하기', onPress: accept }
-        : photoStage
+      : photoStage
+        ? {
+            title: PHOTO_BUTTONS[PHOTO_STAGES[photoStage]],
+            onPress: () =>
+              photoStage === 'HANDOVER' && laundryDue ? setHandoffOpen(true) : goPhoto(),
+          }
+        : data.nextAction === 'COMPLETE'
           ? {
-              title: PHOTO_BUTTONS[PHOTO_STAGES[photoStage]],
+              title: '거래 완료',
               onPress: () =>
-                navigation.navigate('TradePhoto', {
-                  rentalId: route.params.rentalId,
-                  stage: photoStage,
-                  ownerWashes: data.laundryBy === 'OWNER',
-                }),
-            }
-          : data.nextAction === 'COMPLETE'
-            ? {
-                title: '거래 완료',
-                onPress: () =>
-                  confirm(
-                    '돌려받은 옷을 확인했나요?',
-                    '거래 완료 후에는 되돌릴 수 없어요.',
-                    '거래 완료',
-                    () => run(() => advanceRental(rentalId, 'complete')),
-                  ),
-              }
-            : null;
-  const secondary =
-    myTurn && data.nextAction === 'WAIT_RESPONSE'
-      ? { title: '거절하기', onPress: () => setRejectOpen(true) }
-      : ownerReview && rental.photosReviewed
-        ? compare
-        : data.status === 'REQUESTED' && data.viewerRole === 'BORROWER'
-          ? {
-              title: '신청 취소',
-              onPress: () =>
-                confirm('신청을 취소할까요?', '등록자에게 보낸 신청이 사라져요.', '신청 취소', () =>
-                  run(() => cancelRentalRequest(rentalId)),
+                confirm(
+                  '돌려받은 옷을 확인했나요?',
+                  '거래 완료 후에는 되돌릴 수 없어요.',
+                  '거래 완료',
+                  () => run(() => advanceRental(rentalId, 'complete')),
                 ),
             }
-          : data.status === 'ACCEPTED'
-            ? { title: '거래 취소', onPress: () => setCancelOpen(true) }
-            : data.status === 'HANDED_OVER' && data.viewerRole === 'BORROWER' && reportable
-              ? {
-                  title: '문제 신고',
-                  onPress: () =>
-                    navigation.navigate('TradeReport', { rentalId: route.params.rentalId }),
-                }
-              : null;
+          : null;
+  const secondary =
+    ownerReview && rental.photosReviewed
+      ? compare
+      : cancelMode === 'request'
+        ? {
+            title: '신청 취소',
+            onPress: () =>
+              confirm('신청을 취소할까요?', '등록자에게 보낸 신청이 사라져요.', '신청 취소', () =>
+                run(() => cancelRentalRequest(data)),
+              ),
+          }
+        : cancelMode === 'trade'
+          ? { title: '거래 취소', onPress: () => setCancelOpen(true) }
+          : data.status === 'HANDED_OVER' && data.viewerRole === 'BORROWER' && reportable
+            ? {
+                title: '문제 신고',
+                onPress: () =>
+                  navigation.navigate('TradeReport', { rentalId: route.params.rentalId }),
+              }
+            : null;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -369,20 +464,21 @@ function ServerTradeDetail({ navigation, route }: Props) {
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <View style={styles.top}>
           <ItemSummary
-            title={data.clothingTitle}
-            price={data.rentalFee}
+            {...item}
             ownerNickname={data.ownerNickname}
-            region=""
             meta={`${formatDate(new Date(rental.start))} ~ ${formatDate(new Date(rental.end))} · ${rental.method}`}
             divider={false}
           />
           <TradeStepper current={STAGE_STEP[rental.stage]} />
         </View>
 
-        <View style={styles.line} />
+        <View style={[styles.line, rental.stage === 'accepted' && styles.deliveryLine]} />
 
         <NextActionView action={action} />
 
+        {rental.stage === 'handed-over' && !!defect && (
+          <DefectNote defect={defect} isOwner={isOwner} />
+        )}
         {rental.stage === 'received' && (
           <View style={styles.returnInfo}>
             <InfoRow label="돌려받는 날" value={formatDate(new Date(rental.end))} highlight />
@@ -390,26 +486,38 @@ function ServerTradeDetail({ navigation, route }: Props) {
               label="세탁"
               value={borrowerWashes ? '빌린 사람이 세탁해서 돌려줘요' : '등록자가 세탁해요'}
             />
-            <InfoRow label="반납 방법" value={rental.method} />
+            <InfoRow
+              label="반납 방법"
+              value={[rental.method, item.region].filter(Boolean).join(' · ')}
+            />
           </View>
         )}
 
-        <View style={styles.contact}>
-          <PersonRow
-            name={isOwner ? data.borrowerNickname : data.ownerNickname}
-            // 번호는 공개 기간에만, 하이픈 없이 내려옵니다
-            sub={
-              data.counterpartPhone?.replace(/^(\d{3})(\d{4})(\d{4})$/, '$1-$2-$3') ??
-              (isOwner ? '대여자' : '등록자')
-            }
-            imageUrl={data.counterpartProfileImageUrl ?? undefined}
-            right={data.counterpartPhone && <SmsButton phone={data.counterpartPhone} />}
-          />
-        </View>
+        {(data.status === 'ACCEPTED' || (data.status === 'HANDED_OVER' && !isOwner)) && (
+          <View style={[styles.contact, rental.stage === 'accepted' && styles.deliveryContact]}>
+            <PersonRow
+              name={isOwner ? data.borrowerNickname : data.ownerNickname}
+              // 번호는 공개 기간에만, 하이픈 없이 내려옵니다
+              sub={
+                data.counterpartPhone?.replace(/^(\d{3})(\d{4})(\d{4})$/, '$1-$2-$3') ??
+                (isOwner ? '대여자' : '등록자')
+              }
+              imageUrl={data.counterpartProfileImageUrl ?? undefined}
+              right={data.counterpartPhone && <SmsButton phone={data.counterpartPhone} />}
+            />
+          </View>
+        )}
       </ScrollView>
 
       {(primary || secondary) && (
-        <View style={styles.bottomCta} pointerEvents={busy ? 'none' : 'auto'}>
+        <View
+          style={[
+            styles.bottomCta,
+            secondary && rental.stage !== 'handed-over' && styles.compactFooter,
+            rental.stage === 'received' && styles.returnFooter,
+          ]}
+          pointerEvents={busy ? 'none' : 'auto'}
+        >
           {primary && <CtaButton title={primary.title} onPress={primary.onPress} />}
           {secondary && (
             <View style={styles.secondary}>
@@ -419,17 +527,22 @@ function ServerTradeDetail({ navigation, route }: Props) {
         </View>
       )}
 
-      <RejectReasonSheet
-        visible={rejectOpen}
-        onReject={reject}
-        onClose={() => setRejectOpen(false)}
-      />
+      {(handoffOpen || receiptDue) && (
+        <LaundryNoticePopup
+          notice={handoffOpen ? 'handoff' : 'receipt'}
+          dueDate={formatDate(new Date(rental.end))}
+          method={data.laundryMethod}
+          onConfirm={confirmLaundry}
+          onClose={handoffOpen ? () => setHandoffOpen(false) : confirmLaundry}
+          onPressSms={phone ? () => openSms(phone) : undefined}
+        />
+      )}
 
       <CancelReasonSheet
-        visible={cancelOpen}
+        visible={cancelOpen && cancelMode === 'trade' && !busy}
         onCancel={(reason) => {
           setCancelOpen(false);
-          run(() => cancelRentalRequest(rentalId, reason));
+          run(() => cancelRentalRequest(data, reason));
         }}
         onClose={() => setCancelOpen(false)}
       />
@@ -463,7 +576,7 @@ function LocalTradeDetail({ navigation, route }: Props) {
   const partner = findDemoUser(partnerId);
   const phone = partner?.phone;
   // 수락 후에만 서로 번호 공개
-  const contactOpen = !['requested', 'rejected', 'cancelled'].includes(rental.stage);
+  const contactOpen = rental.stage === 'accepted' || (rental.stage === 'handed-over' && !isOwner);
   const borrowerWashes = !cloth.laundryIncluded;
   const action = nextAction(rental, isOwner, borrowerWashes);
   const checkpoint = nextPhotoCheckpoint(rental, currentUserId);
@@ -563,14 +676,12 @@ function LocalTradeDetail({ navigation, route }: Props) {
           <TradeStepper current={STAGE_STEP[rental.stage]} />
         </View>
 
-        <View style={styles.line} />
+        <View style={[styles.line, rental.stage === 'accepted' && styles.deliveryLine]} />
 
         <NextActionView action={action} />
 
         {rental.stage === 'handed-over' && !!defect && (
-          <InfoNote
-            text={`등록 때 고지된 하자: ${defect}. ${isOwner ? '빌린 사람에게도 같은 내용이 보여요' : '그 밖의 하자가 보이면 수령 사진과 함께 신고해주세요'}`}
-          />
+          <DefectNote defect={defect} isOwner={isOwner} />
         )}
 
         {!!rental.report && (
@@ -589,7 +700,7 @@ function LocalTradeDetail({ navigation, route }: Props) {
         )}
 
         {contactOpen && (
-          <View style={styles.contact}>
+          <View style={[styles.contact, rental.stage === 'accepted' && styles.deliveryContact]}>
             <PersonRow
               name={partner?.name ?? (isOwner ? '대여자' : '등록자')}
               sub={phone ?? '-'}
@@ -600,7 +711,13 @@ function LocalTradeDetail({ navigation, route }: Props) {
       </ScrollView>
 
       {(primary || secondary) && (
-        <View style={styles.bottomCta}>
+        <View
+          style={[
+            styles.bottomCta,
+            secondary && rental.stage !== 'handed-over' && styles.compactFooter,
+            rental.stage === 'received' && styles.returnFooter,
+          ]}
+        >
           {primary && <CtaButton title={primary.title} onPress={primary.onPress} />}
           {secondary && (
             <View style={styles.secondary}>
@@ -655,7 +772,6 @@ const styles = StyleSheet.create({
 
   line: {
     height: 1,
-    marginTop: -8,
     backgroundColor: COLORS.line,
   },
 
@@ -686,6 +802,7 @@ const styles = StyleSheet.create({
   },
 
   nextDesc: {
+    marginTop: -2,
     fontFamily: 'Pretendard-Regular',
     fontSize: 14,
     lineHeight: 20.3,
@@ -694,6 +811,7 @@ const styles = StyleSheet.create({
   },
 
   returnInfo: {
+    marginTop: -4,
     gap: 12,
     padding: 20,
     borderWidth: 1,
@@ -723,6 +841,11 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
 
+  compactFooter: { paddingBottom: 24 },
+  returnFooter: { paddingBottom: 24, paddingHorizontal: 16 },
+  deliveryLine: { marginBottom: -8 },
+  defectNote: { marginTop: -8 },
+  deliveryContact: { marginTop: -8 },
   bottomCta: {
     paddingTop: 12,
     paddingHorizontal: 20,

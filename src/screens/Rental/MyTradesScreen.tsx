@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Image, Pressable, FlatList, StyleSheet } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -10,7 +10,9 @@ import { useClothingItems } from '../../state/clothingStore';
 import { useRentalState } from '../../state/rentalStore';
 import { formatMonthDay } from '../../utils/formatDate';
 import { STATUS_STAGE, TRADE_METHOD, stageBadge } from '../../utils/tradeStage';
-import { getMyRentals } from '../../api/rental';
+import { loadMyTrades, readMyTrades, type MyTrades } from '../../state/myTradesCache';
+import { getMoreRentals } from '../../api/rental';
+import type { MyRentalRole } from '../../types/rental';
 
 import Badge from '../../components/common/Badge';
 import Keepee from '../../components/common/Keepee';
@@ -32,9 +34,21 @@ type Card = {
 const day = (date: string) => new Date(`${date}T00:00:00`);
 
 /* MYP-601 내 거래: 빌린 옷 / 빌려준 옷 */
-export default function MyTradesScreen({ navigation, route }: MainTabScreenProps<'MyTrades'>) {
-  const { bottom } = useSafeAreaInsets();
+export default function MyTradesScreen(props: MainTabScreenProps<'MyTrades'>) {
   const { currentUserId, rentals } = useRentalState();
+  return (
+    <AccountTrades key={currentUserId} {...props} currentUserId={currentUserId} rentals={rentals} />
+  );
+}
+
+function AccountTrades({
+  navigation,
+  route,
+  currentUserId,
+  rentals,
+}: MainTabScreenProps<'MyTrades'> &
+  Pick<ReturnType<typeof useRentalState>, 'currentUserId' | 'rentals'>) {
+  const { bottom } = useSafeAreaInsets();
   const clothes = useClothingItems();
   const [tab, setTab] = useState<(typeof TABS)[number]>(route.params?.tab ?? '빌린 옷');
 
@@ -46,25 +60,42 @@ export default function MyTradesScreen({ navigation, route }: MainTabScreenProps
   // shortcut: 서버 거래를 mock 거래 위에 함께 보여 줍니다, 로그인 연동 후 mock 제거
   // 화면에 들어올 때 두 탭을 함께 불러와 보관하고, 탭을 바꿀 때는 보관한 값을 씁니다
   const role = lending ? 'OWNER' : 'BORROWER';
-  const [trades, setTrades] = useState<Awaited<ReturnType<typeof getMyRentals>>>();
+  const [trades, setTrades] = useState<MyTrades>();
   const [error, setError] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
-  const latest = useRef(0);
+  const [paging, setPaging] = useState<Partial<Record<MyRentalRole, 'loading' | 'failed'>>>({});
+  const generation = useRef(0);
+  const reloading = useRef(false);
+  const inFlight = useRef(new Set<MyRentalRole>());
+  const dragged = useRef<MyRentalRole | null>(null);
+  const page = trades?.[role];
   const loading = !trades && !error;
 
-  // 진입 요청과 새로고침이 겹치면 마지막 요청의 결과만 씁니다
+  useEffect(() => {
+    void readMyTrades(currentUserId).then((cached) => {
+      if (cached) setTrades((latest) => latest ?? cached);
+    });
+  }, [currentUserId]);
+
   const load = useCallback(async () => {
-    const request = ++latest.current;
+    if (reloading.current) return;
+    reloading.current = true;
+    generation.current++;
+    dragged.current = null;
+    inFlight.current.clear();
+    setPaging({});
     try {
-      const result = await getMyRentals();
-      if (request !== latest.current) return;
+      const result = await loadMyTrades(currentUserId);
       setTrades(result);
       setError(undefined);
     } catch (failure) {
       // 실패해도 이미 불러온 목록은 유지합니다
-      if (request === latest.current) setError((failure as Error).message);
+      setError((failure as Error).message);
+    } finally {
+      reloading.current = false;
+      setRefreshing(false);
     }
-  }, []);
+  }, [currentUserId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -72,14 +103,30 @@ export default function MyTradesScreen({ navigation, route }: MainTabScreenProps
     }, [load]),
   );
 
-  async function refresh() {
+  function refresh() {
     setRefreshing(true);
-    await load();
-    setRefreshing(false);
+    return load();
+  }
+
+  async function loadMore() {
+    if (!page?.hasNext || reloading.current || inFlight.current.has(role)) return;
+    const version = generation.current;
+    inFlight.current.add(role);
+    setPaging((old) => ({ ...old, [role]: 'loading' }));
+    try {
+      const next = await getMoreRentals(role, page);
+      if (version !== generation.current) return;
+      setTrades((old) => (old?.[role] === page ? { ...old, [role]: next } : old));
+      setPaging((old) => ({ ...old, [role]: undefined }));
+    } catch {
+      if (version === generation.current) setPaging((old) => ({ ...old, [role]: 'failed' }));
+    } finally {
+      if (version === generation.current) inFlight.current.delete(role);
+    }
   }
 
   const cards: Card[] = [
-    ...(trades?.[role] ?? []).map((item) => ({
+    ...(page?.content ?? []).map((item) => ({
       key: `server-${item.rentalId}`,
       imageUrl: item.thumbnailUrl ?? undefined,
       badge: stageBadge(
@@ -120,7 +167,10 @@ export default function MyTradesScreen({ navigation, route }: MainTabScreenProps
         {TABS.map((item) => (
           <Pressable
             key={item}
-            onPress={() => setTab(item)}
+            onPress={() => {
+              dragged.current = null;
+              setTab(item);
+            }}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === item }}
             style={[styles.tab, tab === item && styles.tabActive]}
@@ -139,6 +189,34 @@ export default function MyTradesScreen({ navigation, route }: MainTabScreenProps
         data={cards}
         refreshing={refreshing}
         onRefresh={refresh}
+        onScrollBeginDrag={() => {
+          dragged.current = role;
+        }}
+        onEndReachedThreshold={0.3}
+        onEndReached={() => {
+          // 탭 전환으로 FlatList가 다시 생성될 때는 요청하지 않습니다.
+          if (dragged.current === role && !paging[role]) {
+            dragged.current = null;
+            void loadMore();
+          }
+        }}
+        ListFooterComponent={
+          page?.hasNext ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={paging[role] === 'loading'}
+              onPress={loadMore}
+            >
+              <Text style={styles.more}>
+                {paging[role] === 'loading'
+                  ? '불러오는 중…'
+                  : paging[role] === 'failed'
+                    ? '불러오기 실패 · 다시 시도'
+                    : '거래 더 보기'}
+              </Text>
+            </Pressable>
+          ) : undefined
+        }
         keyExtractor={(card) => card.key}
         contentContainerStyle={{ paddingBottom: 110 + bottom }}
         ListEmptyComponent={
@@ -237,6 +315,7 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
 
+  more: { textAlign: 'center', color: COLORS.textSub, paddingVertical: 16 },
   empty: {
     paddingVertical: 60,
     textAlign: 'center',

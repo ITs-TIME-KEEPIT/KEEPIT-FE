@@ -29,7 +29,7 @@ const CHECKPOINT_COPY = {
   receipt: {
     title: '받은 직후 사진',
     guide: '받은 옷 상태를\n앞면부터 찍어주세요',
-    done: '옷을 예쁘게 입고 약속된 반납일에\n돌려주시면 돼요.',
+    done: '옷을 예쁘게 입고 약속된 반납일에 돌려주시면 돼요.',
   },
   return: {
     title: '반납 전 사진',
@@ -172,8 +172,8 @@ const styles = StyleSheet.create({
   },
 
   icon: {
-    width: 32,
-    height: 32,
+    width: 48,
+    height: 48,
     tintColor: COLORS.primary,
   },
 
