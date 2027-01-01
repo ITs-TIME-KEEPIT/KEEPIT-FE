@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import { serverNotifications, useNotificationRefresh } from '../../notifications/events';
+import { fetchUnread } from '../../api/notifications';
 import type { MainTabScreenProps } from '../../navigation/RootNavigator';
 import { Animated, View, Text, Image, Pressable, FlatList, StyleSheet } from 'react-native';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
@@ -35,9 +36,21 @@ export default function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
   const [dateRange, setDateRange] = useState<DateRange>(null);
   const [dateOpen, setDateOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [hasUnread, setHasUnread] = useState(hasUnreadNotifications);
-  // 알림함에서 읽고 돌아오면 빨간 점을 갱신
-  useFocusEffect(useCallback(() => setHasUnread(hasUnreadNotifications()), []));
+  const [hasUnread, setHasUnread] = useState(
+    () => !serverNotifications && hasUnreadNotifications(),
+  );
+  const latestUnread = React.useRef(0);
+  useNotificationRefresh(
+    useCallback(() => {
+      if (!serverNotifications) return setHasUnread(hasUnreadNotifications());
+      const request = ++latestUnread.current;
+      void fetchUnread()
+        .then(({ unreadCount }) => {
+          if (latestUnread.current === request) setHasUnread(unreadCount > 0);
+        })
+        .catch(() => undefined);
+    }, []),
+  );
   const fabCollapse = useState(() => new Animated.Value(0))[0];
 
   useEffect(() => {

@@ -56,6 +56,13 @@ export type RentalCheckpointResponse = {
   }[];
 };
 
+export type MyRentalRole = 'BORROWER' | 'OWNER';
+export type MyRentalPage = {
+  content: MyRentalResponse[];
+  nextCursor: number | null;
+  hasNext: boolean;
+};
+
 export type MyRentalResponse = {
   rentalId: number;
   status: RentalStatus;

@@ -6,7 +6,7 @@ import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 
-import { serverClothesId } from '../../api/clothing';
+import { serverClothesId, useServerClothing } from '../../api/clothing';
 import { getReceivedRentalRequests } from '../../api/rental';
 import { COLORS } from '../../constants/colors';
 import { useClothingItems } from '../../state/clothingStore';
@@ -46,11 +46,12 @@ export default function ReceivedRequestsScreen({ navigation, route }: Props) {
       rental.stage === 'requested' &&
       (!clothId || rental.clothId === clothId),
   );
-  const cloth = clothId ? clothes.find((item) => item.id === clothId) : undefined;
 
   // shortcut: 서버 신청을 mock과 함께 보여 줍니다, 전체 API 연동 후 mock 제거
   // 서버의 '나'는 로그인한 사용자입니다. 옷별 화면은 서버 옷일 때만 부릅니다
   const serverClothId = clothId ? serverClothesId(clothId) : undefined;
+  const { item: remoteCloth } = useServerClothing(serverClothId, false);
+  const cloth = remoteCloth ?? clothes.find((item) => item.id === clothId);
   const skipServer = !!clothId && !serverClothId;
   const [server, setServer] = useState<{
     items: ReceivedRentalRequestResponse[];
@@ -82,7 +83,7 @@ export default function ReceivedRequestsScreen({ navigation, route }: Props) {
     ...(skipServer ? [] : server.items).map((item) => ({
       rental: toRental(item, currentUserId),
       name: item.borrowerNickname,
-      sub: '-',
+      sub: '완료 거래 기록은 P1(TRUST-950)',
       clothTitle: item.clothingTitle,
       hours: hoursUntil(item.expiresAt),
       fromServer: true,
@@ -138,7 +139,6 @@ export default function ReceivedRequestsScreen({ navigation, route }: Props) {
             {group.map(({ rental, name, sub, clothTitle, hours, fromServer }) => (
               <Pressable
                 key={rental.id}
-                // 서버 신청은 수락, 거절 API 연동 전이라 보기 전용 거래 상세로 엽니다
                 onPress={() =>
                   navigation.navigate(fromServer ? 'TradeDetail' : 'ReceivedRequestDetail', {
                     rentalId: rental.id,

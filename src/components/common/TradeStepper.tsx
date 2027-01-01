@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
   },
 
   labelCurrent: {
-    fontFamily: 'Pretendard-Bold',
+    fontFamily: 'Pretendard-SemiBold',
   },
 
   labelNext: {

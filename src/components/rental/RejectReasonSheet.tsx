@@ -42,6 +42,7 @@ export default function RejectReasonSheet({ visible, onReject, onClose }: Reject
 
   return (
     <BottomSheet
+      reasonSheet
       visible={visible}
       title="거절하는 이유를 알려주세요"
       onClose={onClose}
@@ -66,20 +67,23 @@ export default function RejectReasonSheet({ visible, onReject, onClose }: Reject
         ))}
 
         {/* 입력칸은 처음부터 보이고, 누르면 '기타'가 선택됨 */}
-        <AreaInputField
-          label=""
-          placeholder="입력해주세요"
-          value={etcText}
-          onChangeText={setEtcText}
-          onFocus={() => setReason(ETC)}
-          maxLength={200}
-        />
+        <View style={styles.input}>
+          <AreaInputField
+            label=""
+            placeholder="입력해주세요"
+            value={etcText}
+            onChangeText={setEtcText}
+            onFocus={() => setReason(ETC)}
+            maxLength={200}
+          />
+        </View>
       </View>
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  input: { marginTop: -8 },
   description: {
     marginTop: -12,
     fontFamily: 'Pretendard-Medium',
@@ -91,6 +95,7 @@ const styles = StyleSheet.create({
   },
 
   options: {
+    marginTop: -4,
     gap: 20,
   },
 });

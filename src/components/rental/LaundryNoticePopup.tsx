@@ -8,6 +8,7 @@ import Popup from '../common/Popup';
 import InfoRow from './InfoRow';
 
 interface LaundryNoticePopupProps {
+  method?: 'DRY_CLEAN' | 'DISCUSS';
   notice: LaundryNotice;
   dueDate: string; // 돌려주는 날 (11.16 (월))
   onConfirm: () => void;
@@ -17,6 +18,7 @@ interface LaundryNoticePopupProps {
 
 /* TRD-510·520 세탁 주체가 빌린 사람인 거래의 세탁 안내 */
 export default function LaundryNoticePopup({
+  method,
   notice,
   dueDate,
   onConfirm,
@@ -30,9 +32,11 @@ export default function LaundryNoticePopup({
       visible
       title={handoff ? '빌린 사람이 세탁해서 돌려줘요' : '돌려줄 때 세탁해서 보내주세요'}
       description={
-        handoff
-          ? '이 옷은 기본으로 드라이클리닝해서 돌려받아요.\n손세탁만 되거나 맡기면 안 되는 소재라면, 옷을 건네기 전에 문자로 세탁 방법을 미리 알려주세요.'
-          : '이 옷은 빌린 사람이 세탁해서 돌려주는 옷이에요. 옷에 따라 적합한 세탁 방법이 다를 수 있으니, 세탁 전 등록자와 충분히 상의해 주세요.'
+        handoff && method === 'DISCUSS'
+          ? '옷에 따라 적합한 세탁 방법이 다를 수 있으니, 세탁 전 충분히 상의해 주세요.'
+          : handoff
+            ? '이 옷은 기본으로 드라이클리닝해서 돌려받아요.\n손세탁만 되거나 맡기면 안 되는 소재라면, 옷을 건네기 전에 문자로 세탁 방법을 미리 알려주세요.'
+            : '이 옷은 빌린 사람이 세탁해서 돌려주는 옷이에요. 옷에 따라 적합한 세탁 방법이 다를 수 있으니, 세탁 전 등록자와 충분히 상의해 주세요.'
       }
       primaryLabel="확인했어요"
       onPressPrimary={onConfirm}
@@ -42,7 +46,11 @@ export default function LaundryNoticePopup({
     >
       <View style={styles.infoBox}>
         <InfoRow label="세탁하는 사람" value={handoff ? '빌린 사람' : '나 (빌린 사람)'} />
-        <InfoRow label="기본 세탁 방법" value="드라이클리닝" highlight />
+        <InfoRow
+          label="기본 세탁 방법"
+          value={method === 'DISCUSS' ? '협의' : '드라이클리닝'}
+          highlight
+        />
         <InfoRow label="반납 때" value={handoff ? '세탁 후 사진 필수' : `${dueDate}까지`} />
       </View>
     </Popup>

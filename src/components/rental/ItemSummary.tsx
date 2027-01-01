@@ -30,10 +30,10 @@ export default function ItemSummary({
       <SquareImage size={56} source={imageUrl ? { uri: imageUrl } : undefined} />
 
       <View style={styles.texts}>
-        <Text style={styles.title} numberOfLines={1}>
+        <Text style={[styles.title, !divider && styles.tradeTitle]} numberOfLines={1}>
           {title}
         </Text>
-        <Text style={styles.meta} numberOfLines={1}>
+        <Text style={[styles.meta, !divider && styles.tradeMeta]} numberOfLines={1}>
           {meta ?? `${price.toLocaleString('ko-KR')}원 · ${ownerNickname} · ${region}`}
         </Text>
       </View>
@@ -55,6 +55,8 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.bgGray,
   },
 
+  tradeTitle: { fontSize: 15, lineHeight: 21.75 },
+  tradeMeta: { fontFamily: 'Pretendard-Regular', fontSize: 13, lineHeight: 18.85 },
   texts: {
     flex: 1,
     gap: 2,
