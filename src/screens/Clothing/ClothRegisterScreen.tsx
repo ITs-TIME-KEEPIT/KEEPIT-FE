@@ -40,7 +40,6 @@ import { CATEGORIES, SIZES } from '../../constants/clothing';
 import {
   clothingInfoErrors,
   createRegistrationDraft,
-  fillScenario,
   MEASUREMENT_LABELS,
   registrationErrors,
 } from '../../utils/registration';
@@ -67,7 +66,11 @@ type Props = NativeStackScreenProps<RootStackParamList, 'ClothRegister'>;
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <View style={styles.section}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.label}>
+        {label.split(' *')[0]}
+        {label.includes(' *') && <Text style={{ color: COLORS.alert }}> *</Text>}
+        {label.split(' *')[1] && <Text style={styles.muted}>{label.split(' *')[1]}</Text>}
+      </Text>
       {children}
     </View>
   );
@@ -197,6 +200,12 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
   const [phase, setPhase] = useState<'camera' | 'form' | 'trade'>(() =>
     edit || hasRequiredPhotos(initialDraft().photos) ? 'form' : 'camera',
   );
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const showPhoto = (index: number) => {
+    setDetailIndex(index);
+    setPhotoOpen(true);
+  };
+  const photoScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [detailIndex, setDetailIndex] = useState(0);
   const [newKind, setNewKind] = useState<DetailPhoto['kind']>('DETAIL');
   const details = draft.detailPhotos;
@@ -225,6 +234,7 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
       details.map((photo, i) => (i === detailIndex ? { ...photo, ...changes } : photo)),
     );
   const removeDetail = () => {
+    setPhotoOpen(false);
     update(
       'detailPhotos',
       details.filter((_, i) => i !== detailIndex),
@@ -342,7 +352,21 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
             setPhase('form');
           } else close();
         }}
-        onNext={() => {
+        onNext={(photos) => {
+          const uri = photos.디테일;
+          if (uri && !selected && !full) {
+            setDraft((current) =>
+              current.detailPhotos.some((p) => p.uri === uri)
+                ? current
+                : {
+                    ...current,
+                    detailPhotos: [
+                      ...current.detailPhotos,
+                      { uri, kind: newKind, description: '' },
+                    ],
+                  },
+            );
+          }
           setDetailIndex(Math.min(detailIndex, Math.max(0, details.length - 1)));
           setPhase('form');
         }}
@@ -378,7 +402,7 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
               : '옷 정보 수정'
             : phase === 'trade'
               ? '거래 정보 입력'
-              : '옷 정보 입력'}
+              : '옷 올리기'}
         </Text>
         <Pressable
           style={styles.headerRight}
@@ -404,12 +428,17 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
           <>
             <ScrollView
               horizontal
+              ref={photoScroll}
+              onContentSizeChange={() => {
+                if (details.length && detailIndex === details.length - 1)
+                  photoScroll.current?.scrollToEnd({ animated: false });
+              }}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.photoRow}
             >
               {!edit && (
                 <Pressable
-                  onPress={() => openCamera()}
+                  onPress={() => openCamera('디테일')}
                   accessibilityRole="button"
                   accessibilityLabel="디테일 사진 추가"
                   style={styles.photoButton}
@@ -438,12 +467,15 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
                 <Pressable
                   key={photo.photoId ?? photo.uri}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: i === detailIndex }}
-                  onPress={() => setDetailIndex(i)}
+                  accessibilityState={{ selected: photoOpen && i === detailIndex }}
+                  onPress={() => showPhoto(i)}
                 >
                   <Image
                     source={{ uri: photo.uri }}
-                    style={[styles.thumbnail, i === detailIndex && styles.selectedPhoto]}
+                    style={[
+                      styles.thumbnail,
+                      photoOpen && i === detailIndex && styles.selectedPhoto,
+                    ]}
                   />
                   <Text style={styles.small}>
                     {photo.kind === 'DEFECT' ? '하자' : '디테일'} {i + 1}
@@ -451,81 +483,13 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
                 </Pressable>
               ))}
             </ScrollView>
-            {selected && (
-              <View style={styles.section}>
-                <TextInputField
-                  label={
-                    (selected.kind === 'DEFECT' ? '하자' : '디테일') +
-                    ' 사진 ' +
-                    (detailIndex + 1) +
-                    ' 설명 [선택]'
-                  }
-                  placeholder="사진 설명을 100자 이내로 입력해주세요"
-                  value={selected.description}
-                  onChangeText={(text) => updateDetail({ description: text.slice(0, 100) })}
-                />
-                <View style={styles.photoActions}>
-                  <Text style={styles.small}>{selected.description.length}/100</Text>
-                  {!edit && (
-                    <>
-                      <Pressable
-                        accessibilityRole="button"
-                        style={styles.actionButton}
-                        onPress={() => {
-                          const kind = selected.kind === 'DETAIL' ? 'DEFECT' : 'DETAIL';
-                          updateDetail({ kind });
-                          if (kind === 'DEFECT') update('hasDefect', true);
-                        }}
-                      >
-                        <Text style={styles.link}>
-                          {selected.kind === 'DETAIL' ? '하자로 표시' : '디테일로 변경'}
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        style={styles.actionButton}
-                        onPress={() => openCamera('디테일', detailIndex)}
-                      >
-                        <Text style={styles.link}>재촬영</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        style={styles.actionButton}
-                        onPress={() =>
-                          Alert.alert('사진을 삭제할까요?', '사진과 설명이 함께 삭제돼요.', [
-                            { text: '취소', style: 'cancel' },
-                            { text: '삭제', style: 'destructive', onPress: removeDetail },
-                          ])
-                        }
-                      >
-                        <Text style={styles.error}>삭제</Text>
-                      </Pressable>
-                    </>
-                  )}
-                </View>
-              </View>
-            )}
-            {edit && <Note>등록할 때 찍은 사진과 하자 여부는 바꿀 수 없어요</Note>}
-            {__DEV__ && !edit && (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setDraft(fillScenario(draft));
-                  Alert.alert(
-                    '시연 정보 입력',
-                    '라벤더 원피스 시나리오를 입력 예시로 불러왔어요. 실측과 택배비는 프론트 시연용 예시입니다. 등록하면 기존 데이터와 별개의 새 옷으로 추가됩니다.',
-                  );
-                }}
-              >
-                <Text style={styles.link}>시나리오 정보로 채우기</Text>
-              </Pressable>
-            )}
             <TextInputField
               label="제목 *"
-              placeholder="예) 트위드 싱글 재킷 (2~30자)"
+              placeholder="예) 와이드 울 슬랙스 (2~30자)"
               value={draft.title}
               onChangeText={(value) => update('title', value.slice(0, 30))}
             />
+            {edit && <Note>등록할 때 찍은 사진과 하자 여부는 바꿀 수 없어요</Note>}
             <Section label="카테고리 *">
               <View style={styles.chips}>
                 {CATEGORIES.map((category) =>
@@ -548,6 +512,9 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
                 )}
               </View>
             </Section>
+            {draft.category === '잡화' && (
+              <Note>잡화는 사이즈를 따로 적지 않아요. 대략적인 크기는 설명란에 적어주세요</Note>
+            )}
             {draft.category !== '잡화' && (
               <Section label="표기 사이즈 *">
                 <View style={styles.chips}>
@@ -576,7 +543,9 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
                   category={draft.category}
                   showEmptyMeasurements
                   measurements={Object.fromEntries(
-                    Object.entries(draft.measurements).map(([key, value]) => [key, Number(value)]),
+                    Object.entries(draft.measurements)
+                      .filter(([, v]) => Number(v) > 0)
+                      .map(([key, value]) => [key, Number(value)]),
                   )}
                 />
                 <View style={styles.measurements}>
@@ -588,7 +557,10 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
                         placeholder="0"
                         value={draft.measurements[label] ?? ''}
                         onChangeText={(value) =>
-                          update('measurements', { ...draft.measurements, [label]: value })
+                          update('measurements', {
+                            ...draft.measurements,
+                            [label]: value.replace(',', '.'),
+                          })
                         }
                       />
                     </View>
@@ -623,37 +595,58 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
               </View>
               {draft.hasDefect && (
                 <View style={styles.defect}>
-                  {!edit && (
-                    <Pressable
-                      onPress={() => openCamera('디테일', details.length, 'DEFECT')}
-                      accessibilityRole="button"
-                      accessibilityLabel="하자 사진 추가"
-                      style={styles.photoButton}
-                    >
-                      <Image
-                        source={require('../../../assets/icons/camera.png')}
-                        style={styles.icon}
-                      />
-                      <Text style={styles.small}>하자 추가</Text>
-                    </Pressable>
-                  )}
-                  <Text style={styles.small}>
-                    하자 사진 {details.filter((p) => p.kind === 'DEFECT').length}장 · 위 사진
-                    목록에서 설명을 입력할 수 있어요
-                  </Text>
-                  <AreaInputField
+                  <ScrollView
+                    horizontal
+                    contentContainerStyle={styles.photoRow}
+                    showsHorizontalScrollIndicator={false}
+                  >
+                    {!edit && !full && (
+                      <Pressable
+                        onPress={() => openCamera('디테일', details.length, 'DEFECT')}
+                        accessibilityRole="button"
+                        accessibilityLabel="하자 사진 추가 (선택)"
+                        style={[styles.photoButton, styles.defectPhoto]}
+                      >
+                        <Image
+                          source={require('../../../assets/icons/camera.png')}
+                          style={styles.icon}
+                        />
+                      </Pressable>
+                    )}
+                    {details.map(
+                      (photo, i) =>
+                        photo.kind === 'DEFECT' && (
+                          <Pressable
+                            key={photo.uri}
+                            accessibilityRole="button"
+                            accessibilityLabel={'하자 사진 확인 ' + (i + 1)}
+                            onPress={() => {
+                              showPhoto(i);
+                            }}
+                          >
+                            <Image source={{ uri: photo.uri }} style={styles.defectPhoto} />
+                          </Pressable>
+                        ),
+                    )}
+                  </ScrollView>
+                  <TextInputField
                     label="하자 설명 *"
-                    placeholder="하자의 위치와 상태를 알려주세요"
+                    placeholder={
+                      draft.category === '잡화' ? '예) 밑단 살짝 풀림' : '예) 밑단 안쪽 실밥 풀림'
+                    }
                     value={draft.defectDescription}
-                    onChangeText={(value) => update('defectDescription', value)}
-                    maxLength={500}
+                    onChangeText={(value) => update('defectDescription', value.slice(0, 500))}
                   />
                 </View>
               )}
             </Section>
             <AreaInputField
               label="설명 [선택]"
-              placeholder="옷의 소재, 착용감, 보관 상태 등을 알려주세요"
+              placeholder={
+                draft.category === '잡화'
+                  ? '사용감, 소재, 대략적인 크기 등 (최대 500자)'
+                  : '입은 횟수, 소재, 핏 등 자세하게 써주세요. (최대 500자)'
+              }
               value={draft.description}
               onChangeText={(value) => update('description', value)}
               maxLength={500}
@@ -781,6 +774,65 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
           />
         )}
       </View>
+      {selected && (
+        <BottomSheet title="사진 관리" visible={photoOpen} onClose={() => setPhotoOpen(false)}>
+          <View style={styles.section}>
+            <TextInputField
+              label={
+                (selected.kind === 'DEFECT' ? '하자' : '디테일') +
+                ' 사진 ' +
+                (detailIndex + 1) +
+                ' 설명 [선택]'
+              }
+              placeholder="사진 설명을 100자 이내로 입력해주세요"
+              value={selected.description}
+              onChangeText={(text) => updateDetail({ description: text.slice(0, 100) })}
+            />
+            <View style={styles.photoActions}>
+              <Text style={styles.small}>{selected.description.length}/100</Text>
+              {!edit && (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.actionButton}
+                    onPress={() => {
+                      const kind = selected.kind === 'DETAIL' ? 'DEFECT' : 'DETAIL';
+                      updateDetail({ kind });
+                      if (kind === 'DEFECT') update('hasDefect', true);
+                    }}
+                  >
+                    <Text style={styles.link}>
+                      {selected.kind === 'DETAIL' ? '하자로 표시' : '디테일로 변경'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.actionButton}
+                    onPress={() => {
+                      setPhotoOpen(false);
+                      openCamera('디테일', detailIndex);
+                    }}
+                  >
+                    <Text style={styles.link}>재촬영</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.actionButton}
+                    onPress={() =>
+                      Alert.alert('사진을 삭제할까요?', '사진과 설명이 함께 삭제돼요.', [
+                        { text: '취소', style: 'cancel' },
+                        { text: '삭제', style: 'destructive', onPress: removeDetail },
+                      ])
+                    }
+                  >
+                    <Text style={styles.error}>삭제</Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
+          </View>
+        </BottomSheet>
+      )}
       <RegionSheet
         visible={regionOpen}
         value={draft.region}
@@ -895,6 +947,7 @@ const styles = StyleSheet.create({
     lineHeight: 18.85,
     color: COLORS.textSub,
   },
+  defectPhoto: { width: 56, height: 56, borderRadius: 12, backgroundColor: COLORS.white },
   defect: { backgroundColor: COLORS.bgLight, borderRadius: 12, padding: 12, gap: 8 },
   select: {
     minHeight: 46,
