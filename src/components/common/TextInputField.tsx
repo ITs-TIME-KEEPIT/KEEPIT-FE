@@ -26,7 +26,16 @@ export default function TextInputField({
 }: TextInputFieldProps) {
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.label}>
+        {label.endsWith(' *') ? (
+          <>
+            {label.slice(0, -2)}
+            <Text style={{ color: COLORS.alert }}> *</Text>
+          </>
+        ) : (
+          label
+        )}
+      </Text>
 
       <TextInput
         style={styles.input}

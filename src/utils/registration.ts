@@ -55,7 +55,7 @@ export function fillScenario(draft: RegistrationDraft): RegistrationDraft {
   };
 }
 const positive = (value: string) =>
-  /^\d+(\.\d{1,2})?$/.test(value.trim()) && Number(value) > 0 && Number(value) <= 999;
+  /^\d+(\.\d{1,2})?$/.test(value.trim()) && Number(value) >= 0.1 && Number(value) <= 999;
 const money = (value: string, allowZero = false) =>
   /^\d+$/.test(value.trim()) &&
   Number.isSafeInteger(Number(value)) &&
@@ -75,13 +75,17 @@ export function clothingInfoErrors(d: RegistrationDraft): string[] {
   if (d.category !== '잡화' && !d.size) errors.push('표기 사이즈를 선택해주세요.');
   if (d.colors.length < 1 || d.colors.length > 2) errors.push('컬러는 1~2개 선택해주세요.');
   if (d.category && d.category !== '잡화') {
-    if (!positive(d.measurements.총장 ?? '')) errors.push('총장을 0보다 큰 숫자로 입력해주세요.');
+    if (!positive(d.measurements.총장 ?? '')) errors.push('총장을 0.1~999cm 사이로 입력해주세요.');
     if (
       MEASUREMENT_LABELS[d.category].some(
-        (label) => d.measurements[label]?.trim() && !positive(d.measurements[label]),
+        (label) =>
+          label !== '총장' &&
+          d.measurements[label]?.trim() &&
+          Number(d.measurements[label]) !== 0 &&
+          !positive(d.measurements[label]),
       )
     )
-      errors.push('실측은 999cm 이하의 양수로 입력해주세요.');
+      errors.push('실측은 0.1~999cm 사이로 입력해주세요.');
   }
   if (d.hasDefect === null) errors.push('하자 여부를 선택해주세요.');
   if (d.hasDefect && !d.defectDescription.trim()) errors.push('하자 설명을 입력해주세요.');

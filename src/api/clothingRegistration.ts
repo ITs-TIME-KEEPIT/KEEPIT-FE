@@ -67,7 +67,7 @@ function clothingFields(draft: RegistrationDraft) {
     throw new Error(errors[0] ?? '등록 정보를 확인해주세요.');
   const measurements = MEASUREMENT_LABELS[category].flatMap((label) => {
     const value = draft.measurements[label]?.trim();
-    return value ? [[measurementFields[label], Number(value)] as const] : [];
+    return value && Number(value) !== 0 ? [[measurementFields[label], Number(value)] as const] : [];
   });
   if (measurements.some(([, value]) => value < 0.1))
     throw new Error('실측은 0.1cm 이상으로 입력해주세요.');
