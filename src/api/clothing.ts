@@ -3,7 +3,7 @@ import { API_DEMO_MODE } from '../constants/demoMode';
 import { getRentalState } from '../state/rentalStore';
 import { apiDelete, apiGet, apiPatch } from './client';
 import type { ClothItem } from '../types/clothing';
-import type { Region, Sido } from '../constants/regions';
+import { REGION_IDS, type Region, type Sido } from '../constants/regions';
 import type { ColorKey, Size } from '../constants/clothing';
 
 export const categories = {
@@ -75,20 +75,10 @@ const provinceAliases: Record<Sido, string[]> = {
   경기: ['경기', '경기도'],
   인천: ['인천', '인천시', '인천광역시'],
 };
-const regionIds = new Map<string, Set<number>>();
 
 // 서버 시/도 이름('서울특별시' 등) -> 앱의 시/도 키
 export const toSido = (name: string) =>
   (Object.keys(provinceAliases) as Sido[]).find((key) => provinceAliases[key].includes(name));
-
-function rememberRegion(region: Card['region']) {
-  const sido = toSido(region.sido);
-  if (!sido || !Number.isSafeInteger(region.regionId) || region.regionId <= 0) return;
-  const key = sido + '/' + region.sigungu;
-  const ids = regionIds.get(key) ?? new Set<number>();
-  ids.add(region.regionId);
-  regionIds.set(key, ids);
-}
 
 export async function findClothingRegionId(region: NonNullable<Region>) {
   const key = region.sido + '/' + region.district;
@@ -109,10 +99,9 @@ export async function findClothingRegionId(region: NonNullable<Region>) {
       return configured;
     }
   }
-  if (!regionIds.has(key)) await (catalogRequest ?? getCatalog());
-  const ids = regionIds.get(key);
-  if (ids?.size === 1) return [...ids][0];
-  throw new Error('선택한 지역의 서버 ID를 확인할 수 없어요. 서버 지역 ID 목록을 확인해주세요.');
+  const id = REGION_IDS[region.sido]?.[region.district];
+  if (typeof id !== 'number') throw new Error('거래 가능 지역을 다시 선택해주세요.');
+  return id;
 }
 
 export function toCard(card: Card): ClothItem {
@@ -165,7 +154,6 @@ async function getCatalog(filters = '') {
       throw new Error('옷 목록 페이지 정보가 올바르지 않습니다.');
     }
     for (const card of result.content) {
-      rememberRegion(card.region);
       const item = toCard(card);
       if (!items.has(item.id)) items.set(item.id, item);
     }

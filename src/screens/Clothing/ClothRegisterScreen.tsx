@@ -477,9 +477,7 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
                       photoOpen && i === detailIndex && styles.selectedPhoto,
                     ]}
                   />
-                  <Text style={styles.small}>
-                    {photo.kind === 'DEFECT' ? '하자' : '디테일'} {i + 1}
-                  </Text>
+                  <Text style={styles.small}>디테일 {i + 1}</Text>
                 </Pressable>
               ))}
             </ScrollView>
@@ -590,7 +588,19 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
                   label="있음"
                   selected={draft.hasDefect === true}
                   disabled={!!edit}
-                  onPress={() => update('hasDefect', true)}
+                  onPress={() =>
+                    setDraft((current) => {
+                      if (current.hasDefect) return current;
+                      // 기존 사진의 분류만 바꿔 같은 이미지를 두 번 전송하지 않는다.
+                      return {
+                        ...current,
+                        hasDefect: true,
+                        detailPhotos: current.detailPhotos.map((photo, index) =>
+                          index === 0 ? { ...photo, kind: 'DEFECT' } : photo,
+                        ),
+                      };
+                    })
+                  }
                 />
               </View>
               {draft.hasDefect && (
@@ -619,7 +629,7 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
                           <Pressable
                             key={photo.uri}
                             accessibilityRole="button"
-                            accessibilityLabel={'하자 사진 확인 ' + (i + 1)}
+                            accessibilityLabel={`디테일 ${i + 1} 하자 사진 확인`}
                             onPress={() => {
                               showPhoto(i);
                             }}
@@ -778,12 +788,7 @@ function RegisterForm({ navigation, edit }: Props & { edit?: ClothingEdit }) {
         <BottomSheet title="사진 관리" visible={photoOpen} onClose={() => setPhotoOpen(false)}>
           <View style={styles.section}>
             <TextInputField
-              label={
-                (selected.kind === 'DEFECT' ? '하자' : '디테일') +
-                ' 사진 ' +
-                (detailIndex + 1) +
-                ' 설명 [선택]'
-              }
+              label={`디테일 사진 ${detailIndex + 1} 설명 [선택]`}
               placeholder="사진 설명을 100자 이내로 입력해주세요"
               value={selected.description}
               onChangeText={(text) => updateDetail({ description: text.slice(0, 100) })}
